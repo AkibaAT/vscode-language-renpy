@@ -319,18 +319,6 @@
         ],
         "configurationSnippets": [
           {
-            "label": "Ren'Py: Launch",
-            "description": "Launch a Ren'Py project with debugging support",
-            "body": {
-              "type": "renpy",
-              "request": "launch",
-              "name": "Ren'Py: Launch",
-              "command": "run",
-              "debugServer": true,
-              "debugPort": 5678
-            }
-          },
-          {
             "label": "Ren'Py: Attach",
             "description": "Attach to a running Ren'Py game with DAP server enabled",
             "body": {
