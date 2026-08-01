@@ -89,7 +89,6 @@ export function getPyDocsAtLine(lines: string[], line: number): string {
     while (!finished && index < lines.length) {
         text = lines[index].replace(/[\n\r]/g, "");
         if (text.length > 0 && text.length - text.trimLeft().length <= spacing && index > line) {
-            finished = true;
             break;
         }
 
@@ -133,7 +132,6 @@ export function getPyDocsFromTextDocumentAtLine(document: TextDocument, line: nu
     while (!finished && index < document.lineCount) {
         text = document.lineAt(index).text;
         if (text.length > 0 && text.length - text.trimLeft().length <= spacing && index > line) {
-            finished = true;
             break;
         }
 

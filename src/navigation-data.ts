@@ -962,12 +962,7 @@ export class NavigationData {
             // match stores
             const stores = line.match(rxInitStore);
             if (stores) {
-                let match = "";
-                if (stores[4] != null) {
-                    match = stores[4];
-                } else {
-                    match = stores[3];
-                }
+                const match = stores[4] != null ? stores[4] : stores[3];
                 NavigationData.gameObjects["stores"][match] = [filename, i + 1];
                 const datatype = new DataType(stores[3], "default", "store");
                 NavigationData.gameObjects["define_types"][match] = datatype;

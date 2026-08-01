@@ -30,6 +30,9 @@ jobs:
           echo "Found version: $VERSION"
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
+      - name: Bundle Ren'Py language server
+        run: npm run build:server
+
       - name: Build extension
         run: npm run vsce:package
 

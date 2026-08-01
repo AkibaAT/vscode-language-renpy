@@ -58,7 +58,7 @@ export function getSemanticTokens(document: TextDocument): SemanticTokens {
     let parentLocal: string[][] = [];
     let parentDefaults: { [key: string]: Navigation } = {};
     let indentLevel = 0;
-    let appendLine = 0;
+    let appendLine: number;
 
     for (let i = 0; i < document.lineCount; ++i) {
         let line = document.lineAt(i).text;

@@ -20,6 +20,7 @@ import {
     InlineValuesProvider,
     InlineValueVariableLookup,
     languages,
+    Location,
     LogLevel,
     Position,
     ProviderResult,
@@ -50,14 +51,32 @@ import { registerDefinitionProvider } from "./definition";
 import { diagnosticsInit } from "./diagnostics";
 import { registerHoverProvider } from "./hover";
 import { initializeLoggingSystems, logMessage, logToast, updateStatusBar } from "./logger";
+import {
+    detectSdkPath,
+    findSdkPython,
+    getLspClient,
+    registerLspConfigurationListener,
+    startLspClient,
+    stopLspClient,
+} from "./lsp-client";
 import { getStatusBarText, NavigationData } from "./navigation-data";
 import { registerSymbolProvider } from "./outline";
+import { registerProjectOutline, resolveSymbolUri } from "./project-outline";
 import { registerReferencesProvider } from "./references";
 import { registerSemanticTokensProvider } from "./semantics";
 import { registerSignatureProvider } from "./signature";
 import { RenpyTaskProvider } from "./task-provider";
 
 let extensionMode: ExtensionMode = null!;
+
+/** A `Location` as it arrives in a code lens command's JSON arguments. */
+interface LspLocation {
+    uri: string;
+    range: {
+        start: { line: number; character: number };
+        end: { line: number; character: number };
+    };
+}
 
 export function isShippingBuild(): boolean {
     return extensionMode !== ExtensionMode.Development;
@@ -719,15 +738,355 @@ export async function activate(context: ExtensionContext): Promise<void> {
 
     Configuration.initialize(context);
 
+    const lspEnabled = workspace.getConfiguration("renpy").get<boolean>("lsp.enabled", true);
+    registerLspConfigurationListener(context);
+
+    // The extension's own providers stand in for the ones the server would
+    // otherwise supply, so what matters below is whether it actually
+    // started — not merely whether it was asked to.
+    let lspRunning = false;
+    if (lspEnabled) {
+        lspRunning = await startLspClient(context);
+        if (lspRunning) {
+            registerProjectOutline(context);
+        }
+    }
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.restartLsp", async () => {
+            if (!workspace.getConfiguration("renpy").get<boolean>("lsp.enabled", false)) {
+                window.showInformationMessage("Enable renpy.lsp.enabled before restarting the Ren'Py language server.");
+                return;
+            }
+            await stopLspClient();
+            await startLspClient(context);
+        })
+    );
+
+    context.subscriptions.push(
+        // Code lenses arrive with JSON-serialized arguments; the built-in
+        // references command needs real Uri/Position/Location objects. The
+        // server supplies the locations so the peek matches the lens count.
+        commands.registerCommand(
+            "renpy.showReferences",
+            async (uriString: string, position: { line: number; character: number }, locations: LspLocation[]) => {
+                const uri = Uri.parse(uriString);
+                const pos = new Position(position.line, position.character);
+                const references = (locations ?? []).map(
+                    (l) =>
+                        new Location(
+                            Uri.parse(l.uri),
+                            new Range(
+                                new Position(l.range.start.line, l.range.start.character),
+                                new Position(l.range.end.line, l.range.end.character)
+                            )
+                        )
+                );
+                await window.showTextDocument(uri, { preserveFocus: false });
+                await commands.executeCommand("editor.action.showReferences", uri, pos, references);
+            }
+        )
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.goToLabel", async () => {
+            await goToSymbolByKind("label", "Go to label...");
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.goToScreen", async () => {
+            await goToSymbolByKind("screen", "Go to screen...");
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.goToTransform", async () => {
+            await goToSymbolByKind("transform", "Go to transform...");
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.goToImage", async () => {
+            await goToSymbolByKind("image", "Go to image...");
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.goToCharacter", async () => {
+            await goToSymbolByKind("character", "Go to character...");
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.checkLspConfig", () => {
+            const config = workspace.getConfiguration("renpy");
+            const enabled = config.get<boolean>("lsp.enabled", true);
+            const sdkPath = detectSdkPath();
+            const bundledServer = fs.existsSync(Uri.joinPath(context.extensionUri, "dist", "server", "__main__.py").fsPath);
+            const interpreter = sdkPath ? findSdkPython(sdkPath) : undefined;
+
+            const issues: string[] = [];
+            if (!enabled) issues.push("renpy.lsp.enabled is false");
+            if (!bundledServer) issues.push("Bundled server not found at dist/server/__main__.py");
+            if (!sdkPath) issues.push("Ren'Py SDK could not be detected. Set renpy.renpyExecutableLocation.");
+            if (sdkPath && !interpreter) issues.push(`No Python interpreter found in ${sdkPath}`);
+
+            if (issues.length === 0) {
+                window.showInformationMessage(
+                    `Ren'Py LSP configuration looks good. SDK: ${sdkPath}; Python: ${interpreter}`
+                );
+            } else {
+                window.showWarningMessage(`Ren'Py LSP issues:\n${issues.join("\n")}`);
+            }
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.debug.runFromLabel", async (label: string) => {
+            const session = debug.activeDebugSession;
+            if (session && session.type === "renpy") {
+                await session.customRequest("jumpToLabel", { label });
+            } else {
+                await debug.startDebugging(workspace.workspaceFolders?.[0], {
+                    type: "renpy",
+                    request: "launch",
+                    name: `Ren'Py: Run from ${label}`,
+                    command: "run",
+                    args: ["--warp", label],
+                    debugServer: true,
+                    debugPort: 5678,
+                });
+            }
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.createNewScreen", async () => {
+            const name = await window.showInputBox({
+                prompt: "Screen name",
+                placeHolder: "my_screen",
+                validateInput: (v) => (/^[a-z_][a-z0-9_]*$/.test(v) ? null : "Invalid screen name"),
+            });
+            if (!name) return;
+
+            const editor = window.activeTextEditor;
+            if (!editor) return;
+
+            const template = `\nscreen ${name}():\n    # tag menu\n    # modal True\n\n    frame:\n        xalign 0.5\n        yalign 0.5\n\n        vbox:\n            text "${name}"\n`;
+
+            const position = editor.document.lineAt(editor.document.lineCount - 1).range.end;
+            await editor.edit((editBuilder) => {
+                editBuilder.insert(position, template);
+            });
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.createNewCharacter", async () => {
+            const varName = await window.showInputBox({
+                prompt: "Character variable name (e.g. 'e' for Eileen)",
+                placeHolder: "e",
+                validateInput: (v) => (/^[a-z_][a-z0-9_]*$/.test(v) ? null : "Invalid variable name"),
+            });
+            if (!varName) return;
+
+            const displayName = await window.showInputBox({
+                prompt: "Character display name",
+                placeHolder: "Eileen",
+            });
+            if (!displayName) return;
+
+            const color = await window.showInputBox({
+                prompt: "Character color (hex)",
+                placeHolder: "#c8ffc8",
+                value: "#c8ffc8",
+            });
+
+            const editor = window.activeTextEditor;
+            if (!editor) return;
+
+            const colorStr = color ? `, color="${color}"` : "";
+            const template = `\ndefine ${varName} = Character("${displayName}"${colorStr})\n`;
+
+            const position = editor.document.lineAt(editor.document.lineCount - 1).range.end;
+            await editor.edit((editBuilder) => {
+                editBuilder.insert(position, template);
+            });
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.createNewLabel", async () => {
+            const name = await window.showInputBox({
+                prompt: "Label name",
+                placeHolder: "my_label",
+                validateInput: (v) => (/^[a-z_][a-z0-9_.]*$/.test(v) ? null : "Invalid label name"),
+            });
+            if (!name) return;
+
+            const editor = window.activeTextEditor;
+            if (!editor) return;
+
+            const template = `\nlabel ${name}:\n    # TODO\n    return\n`;
+
+            const position = editor.document.lineAt(editor.document.lineCount - 1).range.end;
+            await editor.edit((editBuilder) => {
+                editBuilder.insert(position, template);
+            });
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.validateAndRun", async () => {
+            const client = getLspClient();
+            if (!client) {
+                logToast(LogLevel.Warning, "Ren'Py LSP is not running.");
+                return;
+            }
+
+            updateStatusBar("$(sync~spin) Validating project...");
+            try {
+                const result = await client.sendRequest("workspace/executeCommand", {
+                    command: "renpy.lsp.validateProject",
+                    arguments: [],
+                }) as { errorCount: number; errors: { file: string; message: string }[]; fileCount: number; symbolCount: number };
+
+                if (result.errorCount > 0) {
+                    const items = result.errors.map((e) => ({
+                        label: e.file,
+                        description: e.message.split("\n")[0],
+                    }));
+                    const choice = await window.showWarningMessage(
+                        `Found ${result.errorCount} error(s) in ${result.fileCount} files. Run anyway?`,
+                        { modal: false },
+                        "Run Anyway",
+                        "Show Errors"
+                    );
+                    if (choice === "Show Errors") {
+                        await window.showQuickPick(items, { placeHolder: "Parse errors" });
+                        updateStatusBar(getStatusBarText());
+                        return;
+                    }
+                    if (choice !== "Run Anyway") {
+                        updateStatusBar(getStatusBarText());
+                        return;
+                    }
+                } else {
+                    logToast(LogLevel.Info, `Project valid: ${result.fileCount} files, ${result.symbolCount} symbols.`);
+                }
+            } catch (error) {
+                logToast(LogLevel.Warning, `Validation failed: ${error}`);
+            }
+
+            updateStatusBar(getStatusBarText());
+            await commands.executeCommand("renpy.runCommand");
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.checkTranslations", async () => {
+            const client = getLspClient();
+            if (!client) {
+                logToast(LogLevel.Warning, "Ren'Py LSP is not running.");
+                return;
+            }
+
+            updateStatusBar("$(sync~spin) Checking translations...");
+            try {
+                const result = await client.sendRequest("workspace/executeCommand", {
+                    command: "renpy.lsp.checkTranslations",
+                    arguments: [],
+                }) as { languages: string[]; totalStrings: number; results: Record<string, { total: number; translated: number; missing: number; missingIds: string[] }> };
+
+                if (result.languages.length === 0) {
+                    logToast(LogLevel.Info, "No translation files found.");
+                } else {
+                    const items = result.languages.map((lang) => {
+                        const r = result.results[lang];
+                        const pct = r.total > 0 ? Math.round((r.translated / r.total) * 100) : 0;
+                        return { label: lang, description: `${r.translated}/${r.total} (${pct}%) — ${r.missing} missing` };
+                    });
+                    await window.showQuickPick(items, { placeHolder: `Translation coverage (${result.totalStrings} strings)` });
+                }
+            } catch (error) {
+                logToast(LogLevel.Warning, `Translation check failed: ${error}`);
+            }
+            updateStatusBar(getStatusBarText());
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.auditAssets", async () => {
+            const client = getLspClient();
+            if (!client) {
+                logToast(LogLevel.Warning, "Ren'Py LSP is not running.");
+                return;
+            }
+
+            updateStatusBar("$(sync~spin) Auditing assets...");
+            try {
+                const result = await client.sendRequest("workspace/executeCommand", {
+                    command: "renpy.lsp.auditAssets",
+                    arguments: [],
+                }) as { missingCount: number; missing: { asset: string; file: string; line: number }[]; unusedCount: number; unused: string[]; totalReferenced: number; totalExisting: number };
+
+                const choice = await window.showInformationMessage(
+                    `Assets: ${result.totalReferenced} referenced, ${result.totalExisting} on disk. ${result.missingCount} missing, ${result.unusedCount} unused.`,
+                    "Show Missing",
+                    "Show Unused"
+                );
+
+                if (choice === "Show Missing") {
+                    const items = result.missing.map((m) => ({ label: m.asset, description: `${m.file}:${m.line}` }));
+                    await window.showQuickPick(items, { placeHolder: `${result.missingCount} missing assets` });
+                } else if (choice === "Show Unused") {
+                    const items = result.unused.map((u) => ({ label: u }));
+                    await window.showQuickPick(items, { placeHolder: `${result.unusedCount} unused assets` });
+                }
+            } catch (error) {
+                logToast(LogLevel.Warning, `Asset audit failed: ${error}`);
+            }
+            updateStatusBar(getStatusBarText());
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.showDialogueGraph", async () => {
+            const client = getLspClient();
+            if (!client) {
+                logToast(LogLevel.Warning, "Ren'Py LSP is not running.");
+                return;
+            }
+
+            updateStatusBar("$(sync~spin) Building dialogue graph...");
+            try {
+                const result = await client.sendRequest("workspace/executeCommand", {
+                    command: "renpy.lsp.getDialogueGraph",
+                    arguments: [],
+                }) as { nodes: { id: string; file: string; line: number }[]; edges: { from: string; to: string; type: string }[] };
+
+                const panel = window.createWebviewPanel("renpyDialogueGraph", "Dialogue Graph", 1, { enableScripts: true });
+                panel.webview.html = getDialogueGraphHtml(result.nodes, result.edges);
+            } catch (error) {
+                logToast(LogLevel.Warning, `Dialogue graph failed: ${error}`);
+            }
+            updateStatusBar(getStatusBarText());
+        })
+    );
+
     // Subscribe to supported language features
-    context.subscriptions.push(registerHoverProvider());
-    context.subscriptions.push(registerDefinitionProvider());
+    // When the LSP server is running, skip the providers it handles
+    if (!lspRunning) {
+        context.subscriptions.push(registerHoverProvider());
+        context.subscriptions.push(registerDefinitionProvider());
+        context.subscriptions.push(registerCompletionProvider());
+        context.subscriptions.push(registerReferencesProvider());
+        context.subscriptions.push(registerSemanticTokensProvider());
+    }
     context.subscriptions.push(registerSymbolProvider());
     context.subscriptions.push(registerSignatureProvider());
-    context.subscriptions.push(registerCompletionProvider());
     context.subscriptions.push(registerColorProvider());
-    context.subscriptions.push(registerReferencesProvider());
-    context.subscriptions.push(registerSemanticTokensProvider());
 
     // Register inline values provider for debugging
     context.subscriptions.push(languages.registerInlineValuesProvider("renpy", new RenpyInlineValuesProvider()));
@@ -875,8 +1234,10 @@ export async function activate(context: ExtensionContext): Promise<void> {
         })
     );
 
-    // diagnostics (errors and warnings)
-    diagnosticsInit(context);
+    // diagnostics (errors and warnings) - skip when LSP provides them
+    if (!lspRunning) {
+        diagnosticsInit(context);
+    }
 
     // custom command - refresh data
     const refreshCommand = commands.registerCommand("renpy.refreshNavigationData", async () => {
@@ -1195,9 +1556,10 @@ export async function activate(context: ExtensionContext): Promise<void> {
     logMessage(LogLevel.Info, "Ren'Py extension activated!");
 }
 
-export function deactivate() {
+export function deactivate(): Promise<void> {
     logMessage(LogLevel.Info, "Ren'Py extension deactivating");
     fs.unwatchFile(getNavigationJsonFilepath());
+    return stopLspClient();
 }
 
 export function getKeywordPrefix(document: TextDocument, position: Position, range: Range): string | undefined {
@@ -1338,3 +1700,99 @@ function ExecuteRenpyCompile(): boolean {
     }
     return false;
 }
+
+async function goToSymbolByKind(kind: string, placeholder: string): Promise<void> {
+    const client = getLspClient();
+    if (!client) {
+        logToast(LogLevel.Warning, "Ren'Py LSP is not running.");
+        return;
+    }
+
+    const items = await client.sendRequest("workspace/executeCommand", {
+        command: "renpy.lsp.getSymbols",
+        arguments: [],
+    });
+    if (!items || !Array.isArray(items)) {
+        return;
+    }
+
+    const filtered = items
+        .filter((s: { kind?: string }) => s.kind === kind)
+        .map((s: { name: string; file: string; line: number }) => {
+            const uri = resolveSymbolUri(s.file);
+            return uri
+                ? {
+                      label: s.name,
+                      description: `${s.file}:${s.line}`,
+                      uri: uri.toString(),
+                      line: Math.max(0, s.line - 1),
+                  }
+                : undefined;
+        })
+        .filter((item): item is { label: string; description: string; uri: string; line: number } => item !== undefined);
+
+    const picked = await window.showQuickPick(filtered, {
+        placeHolder: placeholder,
+        matchOnDescription: true,
+    });
+
+    if (picked) {
+        const doc = await workspace.openTextDocument(Uri.parse(picked.uri));
+        const editor = await window.showTextDocument(doc);
+        const pos = new Position(picked.line, 0);
+        editor.selection = new Selection(pos, pos);
+        editor.revealRange(new Range(pos, pos), TextEditorRevealType.InCenter);
+    }
+}
+
+function getDialogueGraphHtml(
+    nodes: { id: string; file: string; line: number }[],
+    edges: { from: string; to: string; type: string }[]
+): string {
+    const nodesJson = JSON.stringify(nodes);
+    const edgesJson = JSON.stringify(edges);
+
+    return `<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+<style>
+    body { margin: 0; overflow: hidden; background: #1e1e1e; font-family: sans-serif; }
+    svg { width: 100vw; height: 100vh; }
+    .node circle { fill: #4a9eff; stroke: #2a7edf; stroke-width: 2; cursor: pointer; }
+    .node text { fill: #ccc; font-size: 11px; pointer-events: none; }
+    .link { stroke: #555; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+    .link.call { stroke-dasharray: 5,3; stroke: #888; }
+    .link.choice { stroke: #a86; }
+    #info { position: fixed; top: 10px; left: 10px; color: #aaa; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="info">Nodes: ${nodes.length} | Edges: ${edges.length} | Drag to move, scroll to zoom</div>
+<svg id="graph"></svg>
+<script>
+const nodes = ${nodesJson};
+const edges = ${edgesJson};
+const width = window.innerWidth, height = window.innerHeight;
+const svg = document.getElementById('graph');
+svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+
+// Simple force-directed layout
+nodes.forEach((n, i) => { n.x = width/2 + (Math.random()-0.5)*400; n.y = height/2 + (Math.random()-0.5)*400; n.vx = 0; n.vy = 0; });
+const nodeMap = {}; nodes.forEach(n => nodeMap[n.id] = n);
+
+for (let iter = 0; iter < 200; iter++) {
+    nodes.forEach(a => { nodes.forEach(b => { if (a===b) return; let dx=a.x-b.x, dy=a.y-b.y, d=Math.sqrt(dx*dx+dy*dy)||1; if(d<120){let f=0.5/d; a.vx+=dx*f; a.vy+=dy*f; b.vx-=dx*f; b.vy-=dy*f;} }); });
+    edges.forEach(e => { let a=nodeMap[e.from], b=nodeMap[e.to]; if(!a||!b) return; let dx=b.x-a.x, dy=b.y-a.y, d=Math.sqrt(dx*dx+dy*dy)||1; let f=(d-150)*0.001; a.vx+=dx*f; a.vy+=dy*f; b.vx-=dx*f; b.vy-=dy*f; });
+    nodes.forEach(n => { n.x+=n.vx*0.3; n.y+=n.vy*0.3; n.vx*=0.8; n.vy*=0.8; n.x=Math.max(50,Math.min(width-50,n.x)); n.y=Math.max(50,Math.min(height-50,n.y)); });
+}
+
+let html = '<defs><marker id="arrow" viewBox="0 0 10 10" refX="20" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#555"/></marker></defs>';
+edges.forEach(e => { let a=nodeMap[e.from], b=nodeMap[e.to]; if(!a||!b) return; html += '<line class="link '+e.type+'" x1="'+a.x+'" y1="'+a.y+'" x2="'+b.x+'" y2="'+b.y+'"/>'; });
+nodes.forEach(n => { html += '<g class="node" transform="translate('+n.x+','+n.y+')"><circle r="8"/><text dx="12" dy="4">'+n.id+'</text></g>'; });
+svg.innerHTML = html;
+</script>
+</body>
+</html>`;
+}
+

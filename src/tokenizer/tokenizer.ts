@@ -345,11 +345,12 @@ class DocumentTokenizer {
         }
 
         for (let i = 1; i < match.indices!.length; i++) {
-            const indicies = match.indices[i];
-            if (!indicies) {
+            const captureIndices = match.indices![i];
+            if (captureIndices === undefined) {
                 continue; // If the object at i is undefined, the capture is empty
             }
-            const [startPos, endPos] = indicies;
+
+            const [startPos, endPos] = captureIndices;
 
             if (captures[i] === undefined) {
                 if (!isShippingBuild() && !RUN_BENCHMARKS) {
@@ -571,12 +572,11 @@ class DocumentTokenizer {
         let bestResult: ScanResult = null;
 
         const size = p.patterns.length;
-        let scanResult: ScanResult = null;
 
         for (let j = 0; j < size; j++) {
             const next = p.patterns[j];
 
-            scanResult = null;
+            let scanResult: ScanResult = null;
 
             // First check the cache
             const cachedResult = cache[next._patternId];
