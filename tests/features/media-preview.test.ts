@@ -99,6 +99,116 @@ describe("media hover analysis", () => {
         expect(resolveImageForPreview(cycle, ["a"]).file).to.equal(undefined);
     });
 
+    it("merges prior show and sticky say attributes for layeredimages like Ren'Py", () => {
+        const header = [
+            'define mike = Character("Mike", image="mike")',
+            "layeredimage mike:",
+            "    group outfit:",
+            "        attribute suit default",
+            "        attribute casual",
+            "        attribute uniform",
+            "    group mood:",
+            "        attribute neutral default",
+            "        attribute raised_eyebrow",
+            "        attribute surprised",
+            "        attribute angry",
+            "    group accessories multiple:",
+            "        attribute glasses default",
+            "        attribute scarf",
+        ].join("\n");
+
+        // Indented label block: show -> sticky say -> @temporary say -> subsequent say -> show with ATL.
+        const indented = [
+            header,
+            "label chapter1:",
+            "    show mike casual scarf neutral",
+            '    mike raised_eyebrow "First"',
+            '    mike @angry "Temporary!"',
+            '    mike surprised "What? 1"',
+            "    show mike neutral:",
+            "        xalign 0.5",
+        ].join("\n");
+
+        const firstSay = expectImage(hoverAt(indented.replace("mike raised_eyebrow", "mike ^raised_eyebrow")));
+        expect(firstSay.imageName).to.deep.equal(["mike", "casual", "scarf", "raised_eyebrow"]);
+        expect(firstSay.fallbackImageName).to.deep.equal(["mike", "raised_eyebrow"]);
+
+        const tempSay = expectImage(hoverAt(indented.replace("mike @angry", "mike ^@angry")));
+        expect(tempSay.imageName).to.deep.equal(["mike", "casual", "scarf", "angry"]);
+
+        const afterTemp = expectImage(hoverAt(indented.replace("mike surprised", "mike ^surprised")));
+        expect(afterTemp.imageName).to.deep.equal(["mike", "casual", "scarf", "surprised"]);
+
+        const laterShow = expectImage(hoverAt(indented.replace("show mike neutral:", "show ^mike neutral:")));
+        expect(laterShow.imageName).to.deep.equal(["mike", "casual", "scarf", "neutral"]);
+
+        // Unindented top-level statements after label (multiple chunks), plus negated default & separate layers.
+        const unindented = [
+            header,
+            "label chapter2:",
+            "show mike uniform -glasses",
+            "hide hud onlayer screens",
+            'mike surprised "Still uniform, no glasses"',
+            "scene bg bridge",
+            'mike surprised "After scene reset"',
+        ].join("\n");
+
+        const beforeReset = expectImage(hoverAt(unindented.replace('mike surprised "Still', 'mike ^surprised "Still')));
+        expect(beforeReset.imageName).to.deep.equal(["mike", "uniform", "-glasses", "surprised"]);
+
+        const afterReset = expectImage(hoverAt(unindented.replace('mike surprised "After', 'mike ^surprised "After')));
+        expect(afterReset.imageName).to.deep.equal(["mike", "surprised"]);
+        expect(afterReset.fallbackImageName).to.equal(undefined);
+
+        // Control flow: inside branches, after branches (intersection), and label after return.
+        const branching = [
+            header,
+            "label branch_test:",
+            "    show mike uniform scarf neutral",
+            "    if flag:",
+            '        mike raised_eyebrow "In if"',
+            "    else:",
+            "        show mike casual",
+            '        mike surprised "In else"',
+            '    mike angry "After if/else"',
+            "    return",
+            "label fresh_label:",
+            '    mike surprised "Fresh"',
+        ].join("\n");
+
+        const inIf = expectImage(hoverAt(branching.replace('mike raised_eyebrow "In if"', 'mike ^raised_eyebrow "In if"')));
+        expect(inIf.imageName).to.deep.equal(["mike", "uniform", "scarf", "raised_eyebrow"]);
+
+        const inElse = expectImage(hoverAt(branching.replace('mike surprised "In else"', 'mike ^surprised "In else"')));
+        expect(inElse.imageName).to.deep.equal(["mike", "scarf", "casual", "surprised"]);
+
+        const afterIfElse = expectImage(hoverAt(branching.replace('mike angry "After', 'mike ^angry "After')));
+        expect(afterIfElse.imageName).to.deep.equal(["mike", "scarf", "angry"]);
+
+        const afterReturn = expectImage(hoverAt(branching.replace('mike surprised "Fresh"', 'mike ^surprised "Fresh"')));
+        expect(afterReturn.imageName).to.deep.equal(["mike", "surprised"]);
+    });
+
+    it("merges prior show attributes for static auto-defined images without creating impossible combinations", () => {
+        const files = [
+            "images/eileen casual happy.png",
+            "images/eileen casual sad.png",
+            "images/eileen dress happy.png",
+            "images/eileen dress sad.png",
+        ];
+        const source = [
+            'define e = Character("Eileen", image="eileen")',
+            "label start:",
+            "    show eileen dress happy",
+            '    e sad "Oh no!"',
+            "    return",
+        ].join("\n");
+
+        const hit = expectImage(hoverAt(source.replace("e sad", "e ^sad"), files));
+        expect(hit.imageName).to.deep.equal(["eileen", "dress", "sad"]);
+        expect(hit.file?.path).to.equal("/game/images/eileen dress sad.png");
+    });
+
     it("resolves play music, play sound, voice, quoted media paths, and audio.<name> references", () => {
         const source = [
             'define audio.fanfare = "audio/win_fanfare.ogg"',

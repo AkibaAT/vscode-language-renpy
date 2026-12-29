@@ -281,13 +281,21 @@ export function registerMediaHover(): Disposable[] {
         const metaParts: string[] = [];
 
         if (target.imageName && target.imageName.length > 0) {
-            const live = await requestLiveRender(target.imageName, maxHeight);
+            let usedImageName = target.imageName;
+            let live = await requestLiveRender(target.imageName, maxHeight);
+            if (!live && target.fallbackImageName && target.fallbackImageName.length > 0) {
+                live = await requestLiveRender(target.fallbackImageName, maxHeight);
+                usedImageName = target.fallbackImageName;
+            }
             if (live) {
                 const previewUri = await previewStore.resolveUri(live.pngBytes);
                 if (previewUri) {
                     hasPreview = true;
                     md.appendMarkdown(`<img src="${escapeHtml(previewUri)}" height="${live.height}" alt="${escapeHtml(target.title)}" />\n\n`);
                     metaParts.push("Live render", `${live.naturalWidth}x${live.naturalHeight}`);
+                    if (target.fallbackImageName && usedImageName === target.imageName) {
+                        metaParts.push(inlineCode(usedImageName.join(" ")));
+                    }
                 }
             }
         }

@@ -5,7 +5,7 @@ import { layeredImageTag, parseLayeredImage } from "src/parser/layered-image";
 import { childBlocks, walk } from "src/parser/walk";
 import { EXACT_QUOTED } from "src/utilities/media-extensions";
 
-import { characterImage, contains, nameOf, valueAfter } from "./declarations";
+import { characterImage, contains, expandAutoGroups, imageNames, layeredImages, nameOf, valueAfter } from "./declarations";
 import { audioName, fileStrings, findNamedAudioFile, mediaKind, resolveFile } from "./media";
 import { isCommentedAt, maskComments, splitWords } from "./source-context";
 
@@ -22,6 +22,7 @@ export interface ImageMediaHoverTarget {
     title: string;
     sourceKind: MediaHoverSourceKind;
     imageName?: string[];
+    fallbackImageName?: string[];
     file?: MediaFile;
     note?: string;
 }
@@ -55,9 +56,11 @@ function makeImageTarget(
     title: string,
     sourceKind: MediaHoverSourceKind,
     imageName: string[],
-    resolved: ResolvedImagePreview
+    resolved: ResolvedImagePreview,
+    fallbackImageName?: string[]
 ): ImageMediaHoverTarget {
     const target: ImageMediaHoverTarget = { kind: "image", range, title, sourceKind, imageName };
+    if (fallbackImageName && fallbackImageName.join(" ") !== imageName.join(" ")) target.fallbackImageName = fallbackImageName;
     if (resolved.file) target.file = resolved.file;
     if (resolved.note) target.note = resolved.note;
     return target;
@@ -109,7 +112,7 @@ export function mediaHoverAt(project: Project, script: Script, position: Positio
     }
 
     if (chunk) {
-        const target = statementMediaHover(project, script, chunk.start, chunkSource, chunk.statements, inChunkAt);
+        const target = statementMediaHover(project, script, chunkIndex, chunk.start, chunkSource, chunk.statements, inChunkAt);
         if (target) return target;
     }
 
@@ -161,6 +164,7 @@ function findStatementChain(statements: Statement[], at: number): Statement[] {
 function statementMediaHover(
     project: Project,
     script: Script,
+    chunkIndex: number,
     chunkStart: number,
     chunkSource: string,
     statements: Statement[],
@@ -170,13 +174,13 @@ function statementMediaHover(
     for (let depth = chain.length - 1; depth >= 0; depth--) {
         const node = chain[depth];
         if (node.kind === "show" || node.kind === "scene") {
-            const target = imageCommandHover(project, script, chunkStart, chunkSource, node, at);
+            const target = imageCommandHover(project, script, chunkIndex, chunkStart, chunkSource, node, at);
             if (target) return target;
         } else if (node.kind === "image") {
             const target = imageStatementHover(project, script, chunkStart, node, at);
             if (target) return target;
         } else if (node.kind === "say") {
-            const target = sayStatementHover(project, script, chunkStart, chunkSource, node, at);
+            const target = sayStatementHover(project, script, chunkIndex, chunkStart, chunkSource, node, at);
             if (target) return target;
         } else if (node.kind === "user") {
             if (node.name === "layeredimage") {
@@ -196,9 +200,365 @@ function lineEndIn(source: string, start: number): number {
     return nl < 0 ? source.length : nl;
 }
 
+interface ShownImage {
+    baseTag: string;
+    attributes: string[];
+}
+
+type SceneState = Map<string, ShownImage>;
+
+interface LayeredImageRules {
+    conflicts: Map<string, Set<string>>;
+    defaults: Set<string>;
+}
+
+interface ImageContextCache {
+    rules: Map<string, LayeredImageRules | null>;
+    staticImages: Map<string, string[][]>;
+}
+
+type ReplayResult = { reached: true; state: SceneState } | { reached: false; state: SceneState; terminates: boolean };
+
+function createImageContextCache(): ImageContextCache {
+    return { rules: new Map(), staticImages: new Map() };
+}
+
+function commandLayer(node: ImageCommand): string {
+    return node.image?.layer?.text ?? node.layer?.text ?? "master";
+}
+
+function stateKey(layer: string, slot: string): string {
+    return `${layer}\0${slot}`;
+}
+
+function cloneState(state: SceneState): SceneState {
+    const copy: SceneState = new Map();
+    for (const [key, value] of state) copy.set(key, { baseTag: value.baseTag, attributes: [...value.attributes] });
+    return copy;
+}
+
+function intersectStates(states: SceneState[]): SceneState {
+    if (states.length === 0) return new Map();
+    if (states.length === 1) return cloneState(states[0]);
+    const [first, ...rest] = states;
+    const result: SceneState = new Map();
+    for (const [key, entry] of first) {
+        if (!rest.every((state) => state.get(key)?.baseTag === entry.baseTag)) continue;
+        const common = entry.attributes.filter((attr) => rest.every((state) => state.get(key)!.attributes.includes(attr)));
+        result.set(key, { baseTag: entry.baseTag, attributes: common });
+    }
+    return result;
+}
+
+function getLayeredImageRules(project: Project, baseTag: string, cache: ImageContextCache): LayeredImageRules | null {
+    if (cache.rules.has(baseTag)) return cache.rules.get(baseTag)!;
+    const defs = layeredImages(project, baseTag);
+    if (defs.length === 0) {
+        cache.rules.set(baseTag, null);
+        return null;
+    }
+    const conflicts = new Map<string, Set<string>>();
+    const defaults = new Set<string>();
+    for (const { block, tag } of defs) {
+        const parsed = parseLayeredImage(tag, block, { start: 0, end: block.length });
+        expandAutoGroups(project, parsed);
+        for (const group of parsed.groups.values()) {
+            if (group.multiple) continue;
+            for (const member of group.members) {
+                let set = conflicts.get(member);
+                if (!set) {
+                    set = new Set<string>();
+                    conflicts.set(member, set);
+                }
+                for (const other of group.members) set.add(other);
+            }
+        }
+        for (const entry of parsed.entries) {
+            if (entry.kind === "attribute" && entry.isDefault) defaults.add(entry.name);
+        }
+    }
+    const rules = { conflicts, defaults };
+    cache.rules.set(baseTag, rules);
+    return rules;
+}
+
+function getStaticImageAttributeSets(project: Project, baseTag: string, cache: ImageContextCache): string[][] {
+    const existing = cache.staticImages.get(baseTag);
+    if (existing) return existing;
+    const prefix = `${baseTag} `;
+    const sets: string[][] = [];
+    for (const name of imageNames(project)) {
+        if (name === baseTag) {
+            sets.push([]);
+        } else if (name.startsWith(prefix)) {
+            sets.push(name.slice(prefix.length).split(" "));
+        }
+    }
+    cache.staticImages.set(baseTag, sets);
+    return sets;
+}
+
+function splitImageTag(project: Project, tokens: string[], cache: ImageContextCache): { baseTag: string; tagTokens: string[]; attrs: string[] } {
+    const maxPrefix = Math.min(tokens.length, 3);
+    for (let len = maxPrefix; len >= 1; len--) {
+        const candidate = tokens.slice(0, len).join(" ");
+        if (getLayeredImageRules(project, candidate, cache) !== null) {
+            return { baseTag: candidate, tagTokens: tokens.slice(0, len), attrs: tokens.slice(len) };
+        }
+    }
+    return { baseTag: tokens[0], tagTokens: [tokens[0]], attrs: tokens.slice(1) };
+}
+
+function applyImageAttributes(project: Project, baseTag: string, priorAttrs: string[], incomingAttrs: string[], cache: ImageContextCache): string[] {
+    const rules = getLayeredImageRules(project, baseTag, cache);
+    if (rules) {
+        let current = [...priorAttrs];
+        for (const raw of incomingAttrs) {
+            if (raw.startsWith("-")) {
+                const name = raw.slice(1);
+                if (!name) continue;
+                current = current.filter((item) => item !== name && item !== raw);
+                if (rules.defaults.has(name)) current.push(raw);
+            } else {
+                const groupMembers = rules.conflicts.get(raw);
+                current = current.filter((item) => {
+                    if (item === raw || item === `-${raw}`) return false;
+                    if (!groupMembers) return true;
+                    const bare = item.startsWith("-") ? item.slice(1) : item;
+                    return !groupMembers.has(bare);
+                });
+                current.push(raw);
+            }
+        }
+        return current;
+    }
+
+    const staticSets = getStaticImageAttributeSets(project, baseTag, cache);
+    if (staticSets.length > 0) {
+        const negated = new Set<string>();
+        const required: string[] = [];
+        for (const raw of incomingAttrs) {
+            if (raw.startsWith("-")) {
+                const name = raw.slice(1);
+                if (!name) continue;
+                negated.add(name);
+                const idx = required.indexOf(name);
+                if (idx >= 0) required.splice(idx, 1);
+            } else {
+                negated.delete(raw);
+                const idx = required.indexOf(raw);
+                if (idx >= 0) required.splice(idx, 1);
+                required.push(raw);
+            }
+        }
+        const optional = priorAttrs.filter((item) => !item.startsWith("-") && !negated.has(item) && !required.includes(item));
+        const candidates = staticSets.filter((set) => required.every((req) => set.includes(req)) && [...negated].every((neg) => !set.includes(neg)));
+        if (candidates.length > 0) {
+            let bestKept: string[] = [];
+            let bestScore = -1;
+            let bestLen = Infinity;
+            for (const set of candidates) {
+                const kept = optional.filter((opt) => set.includes(opt));
+                if (kept.length > bestScore || (kept.length === bestScore && set.length < bestLen)) {
+                    bestScore = kept.length;
+                    bestLen = set.length;
+                    bestKept = kept;
+                }
+            }
+            return [...bestKept, ...required];
+        }
+    }
+
+    let current = [...priorAttrs];
+    for (const raw of incomingAttrs) {
+        if (raw.startsWith("-")) {
+            const name = raw.slice(1);
+            if (!name) continue;
+            const hadPositive = current.includes(name);
+            current = current.filter((item) => item !== name && item !== raw);
+            if (!hadPositive) current.push(raw);
+        } else {
+            current = current.filter((item) => item !== raw && item !== `-${raw}`);
+            current.push(raw);
+        }
+    }
+    return current;
+}
+
+function applyShowToState(project: Project, state: SceneState, node: ImageCommand, clearLayer: boolean, cache: ImageContextCache): void {
+    const layer = commandLayer(node);
+    if (clearLayer) {
+        const prefix = `${layer}\0`;
+        for (const key of [...state.keys()]) {
+            if (key.startsWith(prefix)) state.delete(key);
+        }
+    }
+    if (!node.image) return;
+    if (node.image.expression) {
+        if (node.image.tag) state.delete(stateKey(layer, node.image.tag.text));
+        return;
+    }
+    const tokens = node.image.name.map((part) => part.text);
+    if (tokens.length === 0) return;
+    const { baseTag, attrs } = splitImageTag(project, tokens, cache);
+    const slot = node.image.tag?.text ?? tokens[0];
+    const key = stateKey(layer, slot);
+    const prior = state.get(key);
+    const priorAttrs = prior && prior.baseTag === baseTag ? prior.attributes : [];
+    const merged = applyImageAttributes(project, baseTag, priorAttrs, attrs, cache);
+    state.set(key, { baseTag, attributes: merged });
+}
+
+function applySayToState(project: Project, chunkSource: string, state: SceneState, node: SayStatement, cache: ImageContextCache): void {
+    if (!node.who || node.attributes.length === 0) return;
+    const tag = speakerImageTag(project, chunkSource, node.who);
+    if (!tag) return;
+    const tagTokensRaw = tag.trim().split(/\s+/);
+    if (tagTokensRaw.length === 0) return;
+    const { baseTag, attrs: prefixAttrs } = splitImageTag(project, tagTokensRaw, cache);
+    const key = stateKey("master", tagTokensRaw[0]);
+    const prior = state.get(key);
+    const priorAttrs = prior && prior.baseTag === baseTag ? prior.attributes : [];
+    const incoming = [...prefixAttrs, ...node.attributes.map((part) => part.text)];
+    const merged = applyImageAttributes(project, baseTag, priorAttrs, incoming, cache);
+    state.set(key, { baseTag, attributes: merged });
+}
+
+function replayStatements(
+    project: Project,
+    chunkSource: string,
+    statements: Statement[],
+    initialState: SceneState,
+    targetNode: Statement | null,
+    cache: ImageContextCache
+): ReplayResult {
+    let current = cloneState(initialState);
+    let terminated = false;
+
+    for (const node of statements) {
+        if (node === targetNode) return { reached: true, state: current };
+
+        if (node.kind === "label") {
+            if (terminated) current = new Map();
+            const inner = replayStatements(project, chunkSource, node.block, current, targetNode, cache);
+            if (inner.reached) return inner;
+            current = inner.state;
+            terminated = inner.terminates;
+            continue;
+        }
+
+        if (terminated) continue;
+
+        if (node.kind === "scene") {
+            applyShowToState(project, current, node, true, cache);
+        } else if (node.kind === "show") {
+            applyShowToState(project, current, node, false, cache);
+        } else if (node.kind === "hide") {
+            const slot = node.image?.tag?.text ?? node.image?.name[0]?.text;
+            if (slot) current.delete(stateKey(commandLayer(node), slot));
+        } else if (node.kind === "say") {
+            applySayToState(project, chunkSource, current, node, cache);
+        } else if (node.kind === "jump" || node.kind === "return") {
+            current = new Map();
+            terminated = true;
+        } else if (node.kind === "if") {
+            const fallThrough: SceneState[] = [];
+            for (const branch of node.branches) {
+                const res = replayStatements(project, chunkSource, branch.block, current, targetNode, cache);
+                if (res.reached) return res;
+                if (!res.terminates) fallThrough.push(res.state);
+            }
+            const hasElse = node.branches.some((branch) => branch.condition === null);
+            if (!hasElse) fallThrough.push(cloneState(current));
+            if (fallThrough.length === 0) {
+                current = new Map();
+                terminated = true;
+            } else {
+                current = intersectStates(fallThrough);
+            }
+        } else if (node.kind === "menu") {
+            if (node.say) {
+                if (node.say === targetNode) return { reached: true, state: current };
+                applySayToState(project, chunkSource, current, node.say, cache);
+            }
+            const fallThrough: SceneState[] = [];
+            let hasItemBlock = false;
+            for (const item of node.items) {
+                if (!item.block) continue;
+                hasItemBlock = true;
+                const res = replayStatements(project, chunkSource, item.block, current, targetNode, cache);
+                if (res.reached) return res;
+                if (!res.terminates) fallThrough.push(res.state);
+            }
+            if (hasItemBlock) {
+                if (fallThrough.length === 0) {
+                    current = new Map();
+                    terminated = true;
+                } else {
+                    current = intersectStates(fallThrough);
+                }
+            }
+        } else if (node.kind === "while") {
+            const res = replayStatements(project, chunkSource, node.block, current, targetNode, cache);
+            if (res.reached) return res;
+            if (!res.terminates) current = intersectStates([current, res.state]);
+        } else if (node.kind === "error" || node.kind === "translate" || (node.kind === "user" && node.block.length > 0)) {
+            const res = replayStatements(project, chunkSource, node.block, current, targetNode, cache);
+            if (res.reached) return res;
+            current = res.state;
+            terminated = res.terminates;
+        }
+    }
+
+    return { reached: false, state: current, terminates: terminated };
+}
+
+function sceneStateBefore(project: Project, script: Script, targetChunkIndex: number, targetNode: Statement, cache: ImageContextCache): SceneState {
+    const { chunks, source } = script.document;
+    let state: SceneState = new Map();
+    let terminated = false;
+
+    for (let i = 0; i <= targetChunkIndex; i++) {
+        const chunk = chunks[i];
+        const firstKind = chunk.statements[0]?.kind;
+        if (i < targetChunkIndex && firstKind !== undefined) {
+            if (
+                firstKind === "init" ||
+                firstKind === "define" ||
+                firstKind === "default" ||
+                firstKind === "image" ||
+                firstKind === "transform" ||
+                firstKind === "style" ||
+                firstKind === "screen" ||
+                firstKind === "translate" ||
+                firstKind === "translate strings"
+            ) {
+                continue;
+            }
+            if (firstKind === "label" && terminated) {
+                state = new Map();
+                terminated = false;
+            }
+        } else if (firstKind === "label" && terminated) {
+            state = new Map();
+        }
+
+        if (terminated && i < targetChunkIndex) continue;
+
+        const chunkSource = source.slice(chunk.start, chunk.end);
+        const res = replayStatements(project, chunkSource, chunk.statements, state, i === targetChunkIndex ? targetNode : null, cache);
+        if (res.reached) return res.state;
+        state = res.state;
+        terminated = res.terminates;
+    }
+
+    return state;
+}
+
 function imageCommandHover(
     project: Project,
     script: Script,
+    chunkIndex: number,
     chunkStart: number,
     chunkSource: string,
     node: ImageCommand,
@@ -223,8 +583,25 @@ function imageCommandHover(
 
     const tokens = node.image?.name.map((part) => part.text) ?? [];
     if (tokens.length === 0) return null;
-    const resolved = resolveImageForPreview(project, tokens);
-    return makeImageTarget(range, `${node.kind} ${tokens.join(" ")}`, sourceKind, tokens, resolved);
+
+    let effectiveTokens = tokens;
+    if (node.kind === "show") {
+        const cache = createImageContextCache();
+        const priorState = sceneStateBefore(project, script, chunkIndex, node, cache);
+        const { baseTag, tagTokens, attrs } = splitImageTag(project, tokens, cache);
+        const slot = node.image?.tag?.text ?? tokens[0];
+        const prior = priorState.get(stateKey(commandLayer(node), slot));
+        if (prior && prior.baseTag === baseTag && prior.attributes.length > 0) {
+            const merged = applyImageAttributes(project, baseTag, prior.attributes, attrs, cache);
+            effectiveTokens = [...tagTokens, ...merged];
+        }
+    }
+
+    let resolved = resolveImageForPreview(project, effectiveTokens);
+    if (!resolved.file && effectiveTokens.join(" ") !== tokens.join(" ")) {
+        resolved = resolveImageForPreview(project, tokens);
+    }
+    return makeImageTarget(range, `${node.kind} ${tokens.join(" ")}`, sourceKind, effectiveTokens, resolved, tokens);
 }
 
 function imageStatementHover(project: Project, script: Script, chunkStart: number, node: ImageStatement, at: number): ImageMediaHoverTarget | null {
@@ -284,6 +661,7 @@ function speakerImageTag(project: Project, chunkSource: string, whoSpan: Span): 
 function sayStatementHover(
     project: Project,
     script: Script,
+    chunkIndex: number,
     chunkStart: number,
     chunkSource: string,
     node: SayStatement,
@@ -302,14 +680,39 @@ function sayStatementHover(
     const tag = speakerImageTag(project, chunkSource, node.who);
     if (!tag) return null;
 
-    const tokens = [...tag.trim().split(/\s+/), ...allAttrs.map((part) => part.text)];
-    const resolved = resolveImageForPreview(project, tokens);
+    const tagTokensRaw = tag.trim().split(/\s+/);
+    const localTokens = [...tagTokensRaw, ...allAttrs.map((part) => part.text)];
+
+    const cache = createImageContextCache();
+    const priorState = sceneStateBefore(project, script, chunkIndex, node, cache);
+    const { baseTag, tagTokens, attrs: prefixAttrs } = splitImageTag(project, tagTokensRaw, cache);
+    const prior = priorState.get(stateKey("master", tagTokensRaw[0]));
+    const priorAttrs = prior && prior.baseTag === baseTag ? prior.attributes : [];
+
+    const afterSticky = applyImageAttributes(project, baseTag, priorAttrs, [...prefixAttrs, ...node.attributes.map((part) => part.text)], cache);
+    const mergedAttrs =
+        node.temporaryAttributes.length > 0
+            ? applyImageAttributes(
+                  project,
+                  baseTag,
+                  afterSticky,
+                  node.temporaryAttributes.map((part) => part.text),
+                  cache
+              )
+            : afterSticky;
+    const effectiveTokens = [...tagTokens, ...mergedAttrs];
+
+    let resolved = resolveImageForPreview(project, effectiveTokens);
+    if (!resolved.file && effectiveTokens.join(" ") !== localTokens.join(" ")) {
+        resolved = resolveImageForPreview(project, localTokens);
+    }
     return makeImageTarget(
         rangeOf(script, chunkStart, { start: node.who.start, end: endSpan.end }),
         `${who} ${allAttrs.map((part) => part.text).join(" ")}`,
         "say",
-        tokens,
-        resolved
+        effectiveTokens,
+        resolved,
+        localTokens
     );
 }
 
