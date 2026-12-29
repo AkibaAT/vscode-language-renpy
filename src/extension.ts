@@ -42,6 +42,7 @@ import { registerProjectOutline } from "./project-outline";
 import { StoryGraphView } from "./story-graph-view";
 import { RenpyTaskProvider } from "./task-provider";
 import { TranslationView } from "./translation-view";
+import { registerUpdater } from "./updater";
 
 function isLspEnabled(): boolean {
     return workspace.getConfiguration("renpy.lsp").get<boolean>("enabled", true);
@@ -67,6 +68,7 @@ export async function activate(context: ExtensionContext): Promise<void> {
 
     Configuration.initialize(context);
     registerLspViews(context);
+    context.subscriptions.push(...registerUpdater(context));
 
     if (isLspEnabled()) {
         await startLspClient(context);

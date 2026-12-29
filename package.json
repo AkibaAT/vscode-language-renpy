@@ -231,6 +231,11 @@
         "category": "Renpy"
       },
       {
+        "command": "renpy.checkForUpdates",
+        "title": "Check for Updates",
+        "category": "Renpy"
+      },
+      {
         "command": "renpy.migrateOldFiles",
         "title": "Cleanup unused compiled Ren'Py source files",
         "category": "Renpy"
@@ -746,6 +751,21 @@
             "minimum": 80,
             "maximum": 600,
             "description": "Maximum height in pixels for image previews shown on hover."
+          },
+          "renpy.updates.mode": {
+            "type": "string",
+            "default": "auto",
+            "enum": [
+              "auto",
+              "notify",
+              "off"
+            ],
+            "enumDescriptions": [
+              "Automatically download and install newer stable releases from GitHub Releases in the background, then prompt to reload VS Code.",
+              "Check GitHub Releases automatically and notify when a newer release is available before installing.",
+              "Disable automatic update checks. You can still run Renpy: Check for Updates manually."
+            ],
+            "description": "Controls how the Oka'Py extension checks for and installs updates from GitHub Releases."
           }
         }
       }
