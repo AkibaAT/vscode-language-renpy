@@ -1,5 +1,62 @@
 # Changelog
 
+## 1.0.0
+
+* Switched to independent SemVer versioning, decoupled from Ren'Py releases.
+  Entries for 806.2.0 and older are from the upstream Ren'Py extension.
+* Rewrote the language server in TypeScript so it runs without a Ren'Py SDK or
+  Python. References and rename now cover Python blocks, dialogue interpolation,
+  and screen actions.
+* Custom statements registered by a game are completed from their parse
+  function docstrings; `lint` callbacks are no longer executed.
+* Added compatibility checks for Ren'Py 7.5/8.0 through 8.6 (plus the 8.7
+  `inherit` statement). Syntax and
+  properties requiring a newer release are flagged as errors and omitted from
+  completion, and removed syntax is flagged as well. The target version is
+  detected from the local engine or `renpy.renpyExecutableLocation` and can be
+  overridden with `renpy.targetVersion`.
+* Compatibility checks honor `config` flags that restore older behavior:
+  `allow_duplicate_labels`, `atl_pos_only`, `check_conflicting_properties`,
+  `check_translate_none`, `ignore_duplicate_labels`, `interpolate_exprs`,
+  `keyword_after_python`, `munge_in_strings`, and `tlid_only_considers_say`.
+  Flags set too late for Ren'Py to read are ignored.
+* Added hybrid Python syntax checking: delegates to a persistent isolated
+  worker running the configured Ren'Py SDK's Python interpreter (`ast.parse`
+  + `compile` with Ren'Py's Python 2 compatibility rewrites) when trusted, and
+  falls back to lightweight token/bracket/indentation checks when no SDK is
+  configured or in Restricted Mode. Ren'Py 7 projects are skipped.
+* Class-aware resolution for attributes and methods via `self.x`, `super().x`,
+  inherited members, and typed variables (`Class().x` is supported everywhere
+  except completion). Same-named classes in different stores stay separate.
+* Discovers images and audio in `config.image_directories` and
+  `config.audio_directories`.
+* Computes translation coverage IDs per Ren'Py release (counting `voice` lines
+  up through Ren'Py 8.5.0).
+* Added DAP debugging support with breakpoints, watch expressions, debug
+  console, Scene Inspector (including live layered image attribute toggling and
+  previews), and Rollback History. Requires an SDK with the debug server (such
+  as Oka'Py); otherwise F5 runs the game directly.
+* Added Follow Cursor and Follow Game modes in the status bar to keep the
+  running game and editor cursor in sync. Follow Cursor applies overrides from
+  `renpy.debug.previewVariables`, and Follow Game highlights the active line
+  without stealing focus.
+* Added Asset Audit (`Renpy: Audit Assets`) Markdown reports with ignore rules
+  and clickable file links, and Translation Coverage
+  (`Renpy: Check Translation Coverage`) with `translate` stub generation.
+* Added inline hover previews for direct image files and live Oka'Py renders
+  (including layered images), plus file links for audio and video.
+* Added the Dialogue Graph panel showing label and choice flow, missing jump or
+  call targets, engine hooks, labels entered from screens, live label
+  highlighting while debugging, and Ctrl/Cmd-click to open nodes in new tabs.
+* Project-wide checks for filenames, variable names, `persistent`, `store`, and
+  obsolete functions now allow accented names, documented underscore names, and
+  cross-file definitions, and accept indentation valid in Ren'Py.
+* Editing long scripts no longer blocks the UI thread.
+* Color previews now handle decimal `Color((r, g, b))` and `color=(r, g, b)`.
+* Removed the "Refresh Ren'Py diagnostics" command because diagnostics update
+  automatically.
+* Added the Ren'Py Project Outline view.
+
 ## 806.2.0
 
 * Security: in Restricted Mode (an untrusted workspace), the extension no longer

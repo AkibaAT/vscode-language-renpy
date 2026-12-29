@@ -1,6 +1,6 @@
 import { expect } from "chai";
 import * as sinon from "sinon";
-import { CustomExecution, ShellExecution } from "vscode";
+import { CustomExecution, ProcessExecution, Task, TaskRevealKind, Uri } from "vscode";
 
 import { Configuration } from "src/configuration";
 import { RenpyTaskProvider } from "src/task-provider";
@@ -21,16 +21,33 @@ describe("RenpyTaskProvider", () => {
         }
     });
 
-    it("should provide shell tasks that use the current executable setting", () => {
+    it("should provide process tasks that use the current executable setting", () => {
         const stub = sinon.stub(Configuration, "getRenpyExecutablePath").returns("/opt/renpy/renpy.sh");
         const provider = new RenpyTaskProvider();
 
-        const first = provider.provideTasks()[0].execution as ShellExecution;
-        expect(first).to.be.instanceOf(ShellExecution);
-        expect(first.command).to.deep.include({ value: "/opt/renpy/renpy.sh" });
+        const first = provider.provideTasks()[0].execution as ProcessExecution;
+        expect(first).to.be.instanceOf(ProcessExecution);
+        expect(first.process).to.equal("/opt/renpy/renpy.sh");
+        expect(first.args).to.include("compile");
 
         stub.returns("/other/renpy.sh");
-        const second = provider.provideTasks()[0].execution as ShellExecution;
-        expect(second.command).to.deep.include({ value: "/other/renpy.sh" });
+        const second = provider.provideTasks()[0].execution as ProcessExecution;
+        expect(second.process).to.equal("/other/renpy.sh");
+    });
+
+    it("preserves user task metadata and workspace folder scope in resolveTask", () => {
+        sinon.stub(Configuration, "getRenpyExecutablePath").returns("/opt/renpy/renpy.sh");
+        const folder = { uri: Uri.file("/projects/game-b"), name: "game-b", index: 1 };
+        const original = new Task({ type: "renpy", command: "lint", args: ["out.txt"] }, folder, "Custom Lint", "renpy");
+        original.problemMatchers = ["$renpy"];
+        original.presentationOptions = { reveal: TaskRevealKind.Silent };
+
+        const resolved = new RenpyTaskProvider().resolveTask(original)!;
+        expect(resolved.name).to.equal("Custom Lint");
+        expect(resolved.scope).to.equal(folder);
+        expect(resolved.problemMatchers).to.deep.equal(["$renpy"]);
+        expect(resolved.presentationOptions).to.deep.equal({ reveal: TaskRevealKind.Silent });
+        const execution = resolved.execution as ProcessExecution;
+        expect(execution.args).to.deep.equal([folder.uri.fsPath, "lint", "out.txt"]);
     });
 });

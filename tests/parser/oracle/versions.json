@@ -1,0 +1,494 @@
+[
+  {
+    "name": "IF",
+    "since": "8.1.0",
+    "source": "IF True:\n    label a:\n        pass\n"
+  },
+  {
+    "name": "monologue none",
+    "since": "8.1.0",
+    "source": "rpy monologue none\n"
+  },
+  {
+    "name": "transform in a store",
+    "since": "8.1.0",
+    "source": "transform gui.a:\n    xalign 0.5\n"
+  },
+  {
+    "name": "break in a screen",
+    "since": "8.1.0",
+    "source": "screen s():\n    for i in x:\n        break\n"
+  },
+  {
+    "name": "continue in a screen",
+    "since": "8.1.0",
+    "source": "screen s():\n    for i in x:\n        continue\n"
+  },
+  {
+    "name": "at transform on the first line",
+    "since": "8.1.0",
+    "source": "screen s():\n    text \"a\" at transform:\n        xalign 0.5\n"
+  },
+  {
+    "name": "at with at transform",
+    "since": "8.1.0",
+    "source": "screen s():\n    text \"a\":\n        at b\n        at transform:\n            xalign 0.5\n"
+  },
+  {
+    "name": "quotes in triple quotes",
+    "since": "8.1.0",
+    "source": "label a:\n    \"\"\"He said \"no\" twice.\"\"\"\n"
+  },
+  {
+    "name": "quotes in triple quotes in a screen",
+    "since": "8.1.0",
+    "source": "screen s():\n    text \"\"\"He said \"no\" twice.\"\"\"\n"
+  },
+  {
+    "name": "show screen onlayer",
+    "since": "8.1.0",
+    "source": "label a:\n    show screen s onlayer top\n"
+  },
+  {
+    "name": "call screen zorder",
+    "since": "8.1.0",
+    "source": "label a:\n    call screen s zorder 3\n"
+  },
+  {
+    "name": "show screen as",
+    "since": "8.1.0",
+    "source": "label a:\n    show screen s as t\n"
+  },
+  {
+    "name": "hide screen onlayer",
+    "since": "8.1.0",
+    "source": "label a:\n    hide screen s onlayer top\n"
+  },
+  {
+    "name": "areapicker",
+    "since": "8.1.0",
+    "source": "screen s():\n    areapicker\n"
+  },
+  {
+    "name": "anchorangle",
+    "since": "8.1.0",
+    "source": "transform a:\n    anchorangle 45\n"
+  },
+  {
+    "name": "dismiss keysym",
+    "since": "8.1.0",
+    "source": "screen s():\n    dismiss action x keysym \"a\"\n"
+  },
+  {
+    "name": "xycenter in a style",
+    "since": "8.1.0",
+    "source": "style a:\n    xycenter (1, 2)\n"
+  },
+  {
+    "name": "rpy python",
+    "since": "8.2.0",
+    "source": "rpy python annotations\n"
+  },
+  {
+    "name": "matrix operator",
+    "since": "8.2.0",
+    "source": "label a:\n    show x at a @ b\n"
+  },
+  {
+    "name": "assignment operator",
+    "since": "8.2.0",
+    "source": "label a:\n    jump expression a := b\n"
+  },
+  {
+    "name": "prefixed style",
+    "since": "8.2.0",
+    "source": "style a:\n    hover_shaper \"harfbuzz\"\n"
+  },
+  {
+    "name": "prefixed property",
+    "since": "8.2.0",
+    "source": "screen s():\n    textbutton \"a\" text_hover_shaper \"harfbuzz\"\n"
+  },
+  {
+    "name": "pass in a layered image",
+    "since": "8.2.0",
+    "source": "layeredimage a:\n    group b:\n        pass\n"
+  },
+  {
+    "name": "warp with a block",
+    "since": "8.2.2",
+    "source": "transform a:\n    warp f 1.0:\n        xalign 0.5\n"
+  },
+  {
+    "name": "menu as an attribute",
+    "since": "8.3.0",
+    "source": "label a:\n    show eileen menu\n"
+  },
+  {
+    "name": "image as a parameter",
+    "since": "8.3.0",
+    "source": "screen s(image):\n    text \"a\"\n"
+  },
+  {
+    "name": "image as an expression",
+    "since": "8.3.0",
+    "source": "screen s():\n    add image\n"
+  },
+  {
+    "name": "image after an operator",
+    "since": "8.3.0",
+    "source": "screen s():\n    text a + image\n"
+  },
+  {
+    "name": "image as a loop variable",
+    "since": "8.3.0",
+    "source": "screen s():\n    for i, image in x:\n        text \"a\"\n"
+  },
+  {
+    "name": "hide as a label",
+    "since": "8.3.0",
+    "source": "label hide:\n    pass\n"
+  },
+  {
+    "name": "scene as a property value",
+    "since": "8.3.0",
+    "source": "transform a:\n    xpos scene\n"
+  },
+  {
+    "name": "window auto with a value",
+    "since": "8.3.0",
+    "source": "label a:\n    window auto True\n"
+  },
+  {
+    "name": "input action",
+    "since": "8.3.0",
+    "source": "screen s():\n    input action x\n"
+  },
+  {
+    "name": "fps",
+    "since": "8.3.0",
+    "source": "transform a:\n    fps 10\n"
+  },
+  {
+    "name": "box style on imagemap",
+    "since": "8.3.5",
+    "source": "screen s():\n    imagemap spacing 3\n"
+  },
+  {
+    "name": "use as",
+    "since": "8.4.0",
+    "source": "screen s():\n    use t as u\n"
+  },
+  {
+    "name": "screen docstring",
+    "since": "8.4.0",
+    "source": "screen s():\n    \"\"\"Doc.\"\"\"\n    text \"a\"\n"
+  },
+  {
+    "name": "when in a layered image",
+    "since": "8.4.0",
+    "source": "layeredimage a:\n    attribute b when c:\n        \"b.png\"\n"
+  },
+  {
+    "name": "at transform in a layered image",
+    "since": "8.4.0",
+    "source": "layeredimage a:\n    attribute b:\n        at transform:\n            pass\n        \"b.png\"\n"
+  },
+  {
+    "name": "image in a layered image",
+    "since": "8.4.0",
+    "source": "layeredimage a:\n    attribute b:\n        image:\n            \"b.png\"\n            pause 1\n"
+  },
+  {
+    "name": "thumb_align as a property",
+    "since": "8.4.0",
+    "source": "screen s():\n    bar value x thumb_align 0.5\n"
+  },
+  {
+    "name": "thumb_align as a style",
+    "since": "8.5.0",
+    "source": "screen s():\n    bar value x idle_thumb_align 0.5\n"
+  },
+  {
+    "name": "testsuite",
+    "since": "8.5.0",
+    "source": "testsuite a:\n    testcase b:\n        pass\n"
+  },
+  {
+    "name": "local label elsewhere",
+    "since": "8.5.0",
+    "source": "label a:\n    pass\nlabel b.c:\n    pass\n"
+  },
+  {
+    "name": "local menu elsewhere",
+    "since": "8.5.0",
+    "source": "label a:\n    menu b.c:\n        \"x\":\n            pass\n"
+  },
+  {
+    "name": "local from elsewhere",
+    "since": "8.5.0",
+    "source": "label a:\n    call x from b.c\n"
+  },
+  {
+    "name": "safe text",
+    "since": "8.5.1",
+    "source": "screen s():\n    text \"a\" safe True\n"
+  },
+  {
+    "name": "custom texture uniform",
+    "since": "8.6.0",
+    "source": "transform a:\n    gl_texture_scaling_mask 1\n"
+  },
+  {
+    "name": "bar action",
+    "since": "8.6.0",
+    "source": "screen s():\n    bar value x action y\n"
+  },
+  {
+    "name": "nested if in a layered image",
+    "since": "8.6.0",
+    "source": "layeredimage a:\n    if a:\n        if b:\n            \"c.png\"\n"
+  },
+  {
+    "name": "operators",
+    "since": "8.0.0",
+    "source": "label a:\n    jump expression a // b\n"
+  },
+  {
+    "name": "words inside brackets",
+    "since": "8.0.0",
+    "source": "screen s():\n    text (image)\n    text a.image\n    text f(menu)\n"
+  },
+  {
+    "name": "words as variables",
+    "since": "8.0.0",
+    "source": "define image = 1\ndefault menu = 2\nscreen image():\n    default show = 1\n    use hide\n"
+  },
+  {
+    "name": "quotes in single quotes",
+    "since": "8.0.0",
+    "source": "label a:\n    'He said \"no\".'\n    \"\"\"He said 'no'.\"\"\"\n    \"\"\"He said \\\"no\\\".\"\"\"\n"
+  },
+  {
+    "name": "quotes in Python",
+    "since": "8.0.0",
+    "source": "define a = _(\"\"\"He said \"no\" twice.\"\"\")\n"
+  },
+  {
+    "name": "at transform in a block",
+    "since": "8.0.0",
+    "source": "screen s():\n    frame:\n        at transform:\n            xalign 0.5\n"
+  },
+  {
+    "name": "show screen with",
+    "since": "8.0.0",
+    "source": "label a:\n    show screen s(1) with dissolve\n    hide screen s with dissolve\n    window auto\n    window show dissolve\n"
+  },
+  {
+    "name": "own local label",
+    "since": "8.0.0",
+    "source": "label a:\n    call x from a.c\nlabel .d:\n    pass\nlabel a.e:\n    pass\n"
+  },
+  {
+    "name": "warper with a block",
+    "since": "8.0.0",
+    "source": "transform a:\n    linear 1.0:\n        xalign 0.5\n"
+  },
+  {
+    "name": "layered image",
+    "since": "8.0.0",
+    "source": "layeredimage a:\n    always \"a.png\"\n    group b:\n        attribute c default:\n            \"c.png\"\n    if x:\n        \"d.png\"\n    else:\n        \"e.png\"\n"
+  },
+  {
+    "name": "custom uniform",
+    "since": "8.0.0",
+    "source": "transform a:\n    u_scene 1\n"
+  },
+  {
+    "name": "icon",
+    "since": "8.0.0",
+    "source": "screen s():\n    icon \"a\"\n"
+  },
+  {
+    "name": "required keyword of a transform",
+    "since": "8.0.0",
+    "until": "8.2.0",
+    "source": "transform a(*, b):\n    pass\n"
+  },
+  {
+    "name": "id of a monologue",
+    "since": "8.0.0",
+    "until": "8.3.4",
+    "source": "label a:\n    \"\"\"\n    One.\n\n    Two.\n    \"\"\" id b\n"
+  },
+  {
+    "name": "id of a single paragraph",
+    "since": "8.0.0",
+    "source": "label a:\n    \"\"\"One.\"\"\" id b\n"
+  },
+  {
+    "name": "optional keyword of a transform",
+    "since": "8.0.0",
+    "source": "transform a(b, *, c=1):\n    pass\n"
+  },
+  {
+    "name": "id of an unsplit monologue",
+    "since": "8.1.0",
+    "source": "rpy monologue none\nlabel a:\n    \"\"\"One.\n\n    Two.\"\"\" id b\n"
+  },
+  {
+    "name": "block of translate None",
+    "since": "8.0.0",
+    "until": "8.1.0",
+    "source": "translate None a_12345678:\n    pass\n"
+  },
+  {
+    "name": "allowed block of translate None",
+    "since": "8.0.0",
+    "config": {
+      "check_translate_none": false
+    },
+    "source": "translate None a_12345678:\n    pass\n"
+  },
+  {
+    "name": "positional-only parameter of a transform",
+    "since": "8.0.0",
+    "until": "8.2.0",
+    "source": "transform a(b, /, c=1):\n    pass\n"
+  },
+  {
+    "name": "allowed positional-only parameter",
+    "since": "8.0.0",
+    "config": {
+      "atl_pos_only": true
+    },
+    "source": "transform a(b, /, c=1):\n    pass\n"
+  },
+  {
+    "name": "conflicting properties of a screen",
+    "since": "8.0.0",
+    "source": "screen s():\n    vbox:\n        xalign 0.5\n        xpos 5\n"
+  },
+  {
+    "name": "checked conflict in a screen",
+    "since": "8.0.0",
+    "until": "8.1.0",
+    "message": "'xpos' conflicts with 'xalign'.",
+    "config": {
+      "check_conflicting_properties": true
+    },
+    "source": "screen s():\n    vbox:\n        xalign 0.5\n        xpos 5\n"
+  },
+  {
+    "name": "checked conflict of prefixed properties",
+    "since": "8.0.0",
+    "until": "8.4.0",
+    "message": "'text_xpos' conflicts with 'text_xalign'.",
+    "config": {
+      "check_conflicting_properties": true
+    },
+    "source": "screen s():\n    textbutton \"a\" text_xalign 0.5 text_xpos 5 xpos 5\n"
+  },
+  {
+    "name": "checked conflict in a transform",
+    "since": "8.0.0",
+    "until": "8.1.0",
+    "message": "'xpos' conflicts with 'align'.",
+    "config": {
+      "check_conflicting_properties": true
+    },
+    "source": "transform a:\n    align (0.5, 0.5) xpos 5\n"
+  },
+  {
+    "name": "checked repetition in a transform",
+    "since": "8.0.0",
+    "until": "8.1.0",
+    "message": "The property 'zoom' appears more than once.",
+    "config": {
+      "check_conflicting_properties": true
+    },
+    "source": "transform a:\n    zoom 1.0 zoom 2.0\n"
+  },
+  {
+    "name": "checked properties without a conflict",
+    "since": "8.0.0",
+    "config": {
+      "check_conflicting_properties": true
+    },
+    "source": "transform a:\n    angle 5 radius 5 zoom 1.0\n    zoom 2.0\n    linear 1.0 xpos 5 knot 6 xpos 7\nscreen s():\n    vbox:\n        xpos 5\n        hover_xalign 0.5\n        if True:\n            xalign 0.5\n"
+  },
+  {
+    "name": "variable property after Python",
+    "since": "7.0.0",
+    "until": "7.3.0",
+    "message": "'action' needs a constant value here",
+    "source": "screen s():\n    button:\n        $ a = 1\n        action Return(a)\n"
+  },
+  {
+    "name": "allowed variable property after Python",
+    "since": "8.0.0",
+    "config": {
+      "keyword_after_python": true
+    },
+    "source": "screen s():\n    button:\n        $ a = 1\n        action Return(a)\n"
+  },
+  {
+    "name": "constant property after Python",
+    "since": "8.0.0",
+    "source": "screen s():\n    default a = 1\n    zorder 5\n    modal True\n    vbox:\n        for i in range(a):\n            text \"b\"\n        xpos (-1, 0.5)\n        at None\n"
+  },
+  {
+    "name": "variable property after nested Python",
+    "since": "7.0.0",
+    "until": "7.3.0",
+    "message": "'xpos' needs a constant value here",
+    "source": "screen s():\n    vbox:\n        fixed:\n            if True:\n                default a = 1\n        xpos b\n"
+  },
+  {
+    "name": "empty block of show",
+    "since": "8.0.0",
+    "until": "8.2.0",
+    "message": "expects a non-empty block",
+    "source": "label a:\n    show b:\n    pass\n"
+  },
+  {
+    "name": "empty block of scene",
+    "since": "8.0.0",
+    "until": "8.2.0",
+    "message": "expects a non-empty block",
+    "source": "label a:\n    scene b:\n    pass\n"
+  },
+  {
+    "name": "empty block of show layer",
+    "since": "8.0.0",
+    "until": "8.2.0",
+    "message": "expects a non-empty block",
+    "source": "label a:\n    show layer master:\n    pass\n"
+  },
+  {
+    "name": "empty block of camera",
+    "since": "8.0.0",
+    "until": "8.2.0",
+    "message": "expects a non-empty block",
+    "source": "label a:\n    camera:\n    pass\n"
+  },
+  {
+    "name": "empty block of image",
+    "since": "8.0.0",
+    "until": "8.2.0",
+    "message": "expects a non-empty block",
+    "source": "image a b:\n"
+  },
+  {
+    "name": "empty block of transform",
+    "since": "8.0.0",
+    "until": "8.2.0",
+    "message": "expects a non-empty block",
+    "source": "transform a:\n"
+  },
+  {
+    "name": "ATL inherit statement",
+    "since": "8.7.0",
+    "source": "transform a:\n    inherit alpha\n    alpha 1.0\n"
+  }
+]

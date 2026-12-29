@@ -23,12 +23,6 @@ const gitignorePath = fileURLToPath(new URL(".gitignore", import.meta.url));
 
 export default defineConfig([
     includeIgnoreFile(gitignorePath, "Imported .gitignore patterns"),
-    {
-        ignores: [
-            // Ignore all generated typescript files
-            "**/*.g.ts",
-        ],
-    },
     ...compat.extends("eslint:recommended", "plugin:@typescript-eslint/recommended"),
     {
         plugins: {

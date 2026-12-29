@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thank you for the report. Please follow the steps below:
-        - Read the [contributing guide](https://github.com/LuqueDaniel/vscode-language-renpy/blob/master/Contributing.md#reporting-bugs-or-proposing-features)
+        - Read the [contributing guide](https://github.com/AkibaAT/vscode-language-renpy/blob/development/Contributing.md#reporting-bugs-or-proposing-features)
         - Write a descriptive title for your issue.
         - In order to identify the bug, we need you to provide screenshots with the [scope inspector](https://code.visualstudio.com/api/language-extensions/syntax-highlight-guide#scope-inspector)
 
@@ -15,7 +15,7 @@ body:
     attributes:
       label: Extension version
       description: Which version of the extension are you using?
-      placeholder: 2.1.0, 2.0.11...
+      placeholder: 1.0.0...
     validations:
       required: true
 

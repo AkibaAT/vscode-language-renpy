@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 
-import { getWorkspaceFolder } from "src/utilities";
+import { getWorkspaceFolder, renpySpawnCwd } from "src/utilities/vscode-workspace";
 
 import { Configuration } from "./configuration";
 import { logToast } from "./logger";
@@ -28,7 +28,10 @@ export class RenpyTaskProvider implements vscode.TaskProvider {
         const command: string = task.definition.command;
         if (command) {
             const definition: RenpyTaskDefinition = <RenpyTaskDefinition>task.definition;
-            return this.getTask(definition);
+            const resolved = this.getTask(definition, task.scope, task.name);
+            resolved.problemMatchers = task.problemMatchers;
+            resolved.presentationOptions = task.presentationOptions;
+            return resolved;
         }
         return undefined;
     }
@@ -44,23 +47,28 @@ export class RenpyTaskProvider implements vscode.TaskProvider {
     }
 
     /** Builds a task that runs Ren'Py with the definition's command and arguments, or reports a missing executable. */
-    private getTask(definition: RenpyTaskDefinition): vscode.Task {
+    private getTask(
+        definition: RenpyTaskDefinition,
+        scope: vscode.WorkspaceFolder | vscode.TaskScope = vscode.TaskScope.Workspace,
+        name: string = definition.command
+    ): vscode.Task {
         const executable = Configuration.getRenpyExecutablePath();
+        const workFolder = typeof scope === "object" && "uri" in scope ? scope.uri.fsPath : getWorkspaceFolder();
 
-        let execution: vscode.ShellExecution | vscode.CustomExecution;
+        let execution: vscode.ProcessExecution | vscode.CustomExecution;
         if (executable) {
-            const args: string[] = [getWorkspaceFolder(), definition.command];
+            const args: string[] = [workFolder, definition.command];
 
             if (definition.args) {
                 args.push(...definition.args);
             }
 
-            execution = new vscode.ShellExecution({ value: executable, quoting: vscode.ShellQuoting.Strong }, args);
+            execution = new vscode.ProcessExecution(executable, args, { cwd: renpySpawnCwd(executable) });
         } else {
             execution = new vscode.CustomExecution(() => Promise.resolve(createMissingExecutableTerminal()));
         }
 
-        return new vscode.Task(definition, vscode.TaskScope.Workspace, definition.command, "renpy", execution);
+        return new vscode.Task(definition, scope, name, "renpy", execution);
     }
 }
 

@@ -93,6 +93,14 @@ repository:
       captures:
         1:
           name: keyword.control.flow.pass.renpy
+    - comment: ATL inherit statement (Ren'Py 8.7+)
+      begin: (?<=^[ \t]*)(inherit)\b
+      beginCaptures:
+        1:
+          name: keyword.control.flow.inherit.renpy
+      end: $
+      patterns:
+      - include: '#atl-simple-expression'
     - comment: https://www.renpy.org/doc/html/atl.html#repeat-statement and https://www.renpy.org/doc/html/atl.html#time-statement
       begin: (?<=^[ \t]*)(?:(repeat)|(time)|(pause))\b
       beginCaptures:

@@ -6,7 +6,7 @@
 
 Open a new issue for each bug or feature you want to propose.
 
-1. Before reporting a bug :mag: **[check](https://github.com/renpy/vscode-language-renpy/issues)** if it has
+1. Before reporting a bug :mag: **[check](https://github.com/AkibaAT/vscode-language-renpy/issues)** if it has
    already been reported.
 2. Specify steps to reproduce.
 
@@ -19,8 +19,6 @@ If you want to add new features, please make sure to discuss it in an issue.
 1. Clone the project
 2. Start VSCode and select `Open Folder...`
 3. Now select the folder of your newly cloned project. (Eg. `../vscode-language-renpy/`)
-4. Choose the correct target branch to base your work off of. That should be `master` for new features, and
-   `fix` for changes to the current version.
 
 <details><summary>If done correctly your folder view should look like this.</summary>
 
@@ -29,7 +27,7 @@ If you want to add new features, please make sure to discuss it in an issue.
 </details>
 
 4. Install the recommended extensions (A popup should appear). This will make sure you get the best developer experience in our workflow and it will format the code as intended.
-5. Make your changes and submit a pull request with the appropriate target branch ('master' and 'fix').
+5. Make your changes and submit a pull request against `development`.
 6. Happy coding! 🚀
 
 ## Code Formatting
@@ -41,12 +39,14 @@ This project uses [Prettier](https://prettier.io/) for code formatting and [ESLi
 - `npm run format` - Format all files using Prettier
 - `npm run format:check` - Check if files are formatted correctly
 - `npm run lint` - Run ESLint to check for code quality issues
+- `npm test` - Run the tests in a VS Code window. `npx vscode-test --grep "name"` runs some of them after a build
+- `npm run test:coverage` - Run the tests and report the coverage
 
 ### Editor Integration
 
 If you're using VS Code (recommended), Prettier is already configured as the default formatter for TypeScript files. The workspace settings enable "format on save", so your code will be automatically formatted when you save files.
 
-For other editors, install the Prettier extension/plugin and configure it to use the project's `.prettierrc.json` configuration file.
+For other editors, install the Prettier extension/plugin and configure it to use the Prettier configuration in `package.json`.
 
 ### Before Submitting
 
@@ -84,34 +84,25 @@ https://regexr.com will be your new best friend.
 
 ### Extension Versions
 
-The extension's version is derived from the Ren'Py version it supports: Ren'Py 8.6.2 becomes 806.2.N, where N counts
-releases for that Ren'Py version, starting at 0. Version 806.2.N is intended to support Ren'Py 8.6.2 and later
-releases.
+Extension versions follow [Semantic Versioning](https://semver.org) independently of Ren'Py releases. A single build
+supports Ren'Py 7.5 through 8.6 (plus the 8.7 `inherit` statement) and checks each project against its detected version.
 
 ### Releasing
 
-Releases are made from an up-to-date, clean `master` with:
+Pushing a version tag triggers GitHub Actions to run checks, build the VSIX, and create a GitHub release.
 
-```sh
-./release.sh --dry-run     # check everything; commits, pushes, and publishes nothing
-./release.sh               # release
-```
+1. Bump the version with `npm version 1.1.0 --no-git-tag-version` and add a matching section heading in `CHANGELOG.md`.
+2. Commit both to `development`, push, and wait for CI to pass.
+3. Tag the commit and push the tag:
 
-The script needs:
+   ```sh
+   git tag -a v1.1.0-beta.1 -m v1.1.0-beta.1
+   git push origin v1.1.0-beta.1
+   ```
 
-- a Ren'Py checkout at `../renpy` (or pass `--renpy DIR`); its version determines the extension version;
-- `VSCE_PAT` (Visual Studio Marketplace) and `OVSX_PAT` (Open VSX) personal access tokens for the `renpy` publisher,
-  either in the environment or in a `.env` file at the repository root (git-ignored):
+A suffix like `-beta.1` marks a pre-release. The base version in the tag must match `package.json`, which never includes
+a suffix.
 
-  ```sh
-  VSCE_PAT=...
-  OVSX_PAT=...
-  ```
-
-- the `gh` CLI, logged in;
-- Node 22 or later.
-
-It runs lint, the format check, and the tests (`--skip-tests` skips the tests), sets the version, turns the changelog's
-`## Unreleased` heading into the version, commits and tags, builds the .vsix, pushes, publishes to both registries, and
-creates a draft GitHub release with the changelog section as notes. Review and publish that draft afterwards. Pass
-`--pre-release` to publish as a pre-release.
+Stable releases (and manual `workflow_dispatch` runs on `development`) also sign and upload the launcher manifests in
+`manifests/`. That job reads signing keys and SSH deploy credentials from 1Password using the `OP_SERVICE_ACCOUNT_TOKEN`
+secret.

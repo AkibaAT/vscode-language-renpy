@@ -1,7 +1,6 @@
 import pathlib
 import yaml
 import json
-import syntax_to_token_pattern
 import keywords
 
 
@@ -79,9 +78,6 @@ def main():
         convert_file(filename)
 
     print("Generated .tmLanguage.json files from .tmLanguage.yaml files.")
-
-    syntax_to_token_pattern.generate_token_patterns()
-    print("Generated token patterns.")
 
 
 if __name__ == "__main__":

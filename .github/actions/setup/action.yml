@@ -10,11 +10,18 @@ runs:
   using: "composite"
   steps:
     - name: Install Node
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v6
       with:
         node-version: ${{ inputs.node_version }}
         cache: "npm"
 
     - name: Install Node dependencies
-      run: npm ci --prefer-offline
+      run: npm ci --prefer-offline --ignore-scripts
+      shell: bash
+
+    - name: Generate syntax files
+      run: |
+        python3 -m pip install --break-system-packages --only-binary :all: --require-hashes -r .github/requirements/setup.txt
+        python3 scripts/generate.py
+        echo "SKIP_GRAMMAR_GENERATE=1" >> "$GITHUB_ENV"
       shell: bash

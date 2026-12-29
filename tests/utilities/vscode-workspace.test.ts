@@ -1,19 +1,8 @@
 import { expect } from "chai";
-import mockFs from "mock-fs";
 import * as sinon from "sinon";
 import { Uri, workspace, WorkspaceFolder } from "vscode";
 
-import {
-    cleanUpPath,
-    extractFilename,
-    extractFilenameWithoutExtension,
-    getAudioFolder,
-    getFileWithPath,
-    getImagesFolder,
-    getNavigationJsonFilepath,
-    getWorkspaceFolder,
-    stripWorkspaceFromFile,
-} from "src/utilities/vscode-workspace";
+import { cleanUpPath, getWorkspaceFolder, isRenpyDocument, renpySpawnCwd, stripWorkspaceFromFile } from "src/utilities/vscode-workspace";
 
 describe("vscode-workspace", () => {
     let workspaceStub: sinon.SinonStub;
@@ -24,79 +13,6 @@ describe("vscode-workspace", () => {
 
     afterEach(() => {
         sinon.restore();
-        mockFs.restore();
-    });
-
-    describe("extractFilename", () => {
-        it("should extract filename from unix path", () => {
-            expect(extractFilename("/foo/bar/baz.txt")).to.equal("baz.txt");
-        });
-
-        it("should extract filename from windows path", () => {
-            expect(extractFilename("C:\\foo\\bar\\baz.txt")).to.equal("baz.txt");
-        });
-
-        it("should extract filename from mixed path separators", () => {
-            expect(extractFilename("C:\\foo/bar\\baz.txt")).to.equal("baz.txt");
-        });
-
-        it("should handle path with no separators", () => {
-            expect(extractFilename("filename.txt")).to.equal("filename.txt");
-        });
-
-        it("should handle empty string", () => {
-            expect(extractFilename("")).to.be.null;
-        });
-
-        it("should handle null input", () => {
-            expect(extractFilename(null as any)).to.be.null;
-        });
-
-        it("should handle undefined input", () => {
-            expect(extractFilename(undefined as any)).to.be.null;
-        });
-
-        it("should handle path ending with separator", () => {
-            expect(extractFilename("/foo/bar/")).to.equal("");
-        });
-    });
-
-    describe("extractFilenameWithoutExtension", () => {
-        it("should extract filename without extension", () => {
-            expect(extractFilenameWithoutExtension("/foo/bar/baz.txt")).to.equal("baz");
-        });
-
-        it("should handle filename with multiple dots", () => {
-            expect(extractFilenameWithoutExtension("/foo/bar/baz.min.js")).to.equal("baz.min");
-        });
-
-        it("should handle filename with no extension", () => {
-            expect(extractFilenameWithoutExtension("/foo/bar/baz")).to.equal("baz");
-        });
-
-        it("should handle windows path", () => {
-            expect(extractFilenameWithoutExtension("C:\\foo\\bar\\baz.txt")).to.equal("baz");
-        });
-
-        it("should handle empty string", () => {
-            expect(extractFilenameWithoutExtension("")).to.be.null;
-        });
-
-        it("should handle null input", () => {
-            expect(extractFilenameWithoutExtension(null as any)).to.be.null;
-        });
-
-        it("should handle undefined input", () => {
-            expect(extractFilenameWithoutExtension(undefined as any)).to.be.null;
-        });
-
-        it("should handle path ending with separator", () => {
-            expect(extractFilenameWithoutExtension("/foo/bar/")).to.be.null;
-        });
-
-        it("should handle hidden files", () => {
-            expect(extractFilenameWithoutExtension("/foo/bar/.gitignore")).to.equal(".gitignore");
-        });
     });
 
     describe("cleanUpPath", () => {
@@ -143,7 +59,7 @@ describe("vscode-workspace", () => {
                 name: "workspace",
                 index: 0,
             };
-            // Simulate the path with leading slash that needs cleanup
+            // Simulate a path with a leading slash that needs cleanup.
             sinon.stub(mockWorkspaceFolder.uri, "path").value("/C:/workspace");
             workspaceStub.value([mockWorkspaceFolder]);
 
@@ -160,6 +76,17 @@ describe("vscode-workspace", () => {
             workspaceStub.value([]);
 
             expect(getWorkspaceFolder()).to.equal("");
+        });
+
+        it("should preserve UNC authority for network workspace folders", () => {
+            const uncFolder: WorkspaceFolder = {
+                uri: Uri.parse("file://server/share/project"),
+                name: "project",
+                index: 0,
+            };
+            workspaceStub.value([uncFolder]);
+
+            expect(getWorkspaceFolder()).to.equal("//server/share/project");
         });
     });
 
@@ -197,134 +124,30 @@ describe("vscode-workspace", () => {
         it("should handle relative paths", () => {
             expect(stripWorkspaceFromFile("game/script.rpy")).to.equal("game/script.rpy");
         });
-    });
 
-    describe("getFileWithPath", () => {
-        beforeEach(() => {
-            const mockWorkspaceFolder: WorkspaceFolder = {
-                uri: Uri.parse("file:///C:/workspace"),
-                name: "workspace",
-                index: 0,
-            };
-            sinon.stub(mockWorkspaceFolder.uri, "path").value("C:/workspace");
-            workspaceStub.value([mockWorkspaceFolder]);
+        it("should not strip sibling directories sharing the workspace prefix", () => {
+            expect(stripWorkspaceFromFile("C:/workspace2/game/script.rpy")).to.equal("C:/workspace2/game/script.rpy");
         });
 
-        it("should return absolute path if filename starts with workspace", () => {
-            const filename = "C:/workspace/game/script.rpy";
-            expect(getFileWithPath(filename)).to.equal(filename);
-        });
-
-        it("should prefer game subfolder when file exists", () => {
-            mockFs({
-                "C:/workspace/game/script.rpy": "mock file content",
-            });
-
-            expect(getFileWithPath("script.rpy")).to.equal("C:/workspace/game/script.rpy");
-        });
-
-        it("should fallback to workspace root when file not in game folder", () => {
-            mockFs({
-                "C:/workspace/script.rpy": "mock file content",
-            });
-
-            expect(getFileWithPath("script.rpy")).to.equal("C:/workspace/script.rpy");
-        });
-
-        it("should return filename when no workspace folder", () => {
-            workspaceStub.value(undefined);
-
-            expect(getFileWithPath("script.rpy")).to.equal("script.rpy");
-        });
-
-        it("should return filename when empty workspace folder", () => {
+        it("should preserve absolute paths when no workspace folder is open", () => {
             workspaceStub.value([]);
-
-            expect(getFileWithPath("script.rpy")).to.equal("script.rpy");
+            expect(stripWorkspaceFromFile("/opt/project/game/script.rpy")).to.equal("/opt/project/game/script.rpy");
         });
     });
 
-    describe("getImagesFolder", () => {
-        beforeEach(() => {
-            const mockWorkspaceFolder: WorkspaceFolder = {
-                uri: Uri.parse("file:///C:/workspace"),
-                name: "workspace",
-                index: 0,
-            };
-            sinon.stub(mockWorkspaceFolder.uri, "path").value("C:/workspace");
-            workspaceStub.value([mockWorkspaceFolder]);
-        });
-
-        it("should return game/images when it exists", () => {
-            mockFs({
-                "C:/workspace/game/images": {},
-            });
-
-            expect(getImagesFolder()).to.equal("C:/workspace/game/images");
-        });
-
-        it("should fallback to workspace/images when game/images doesn't exist", () => {
-            mockFs({
-                "C:/workspace/images": {},
-            });
-
-            expect(getImagesFolder()).to.equal("C:/workspace/images");
+    describe("renpySpawnCwd", () => {
+        it("returns the executable directory when valid and falls back to workspace folder otherwise", () => {
+            workspaceStub.value([{ uri: Uri.parse("file:///C:/workspace"), name: "workspace", index: 0 }]);
+            expect(renpySpawnCwd("/opt/renpy/renpy.sh")).to.equal("/opt/renpy");
+            expect(renpySpawnCwd("renpy.sh")).to.equal("C:/workspace");
         });
     });
 
-    describe("getAudioFolder", () => {
-        beforeEach(() => {
-            const mockWorkspaceFolder: WorkspaceFolder = {
-                uri: Uri.parse("file:///C:/workspace"),
-                name: "workspace",
-                index: 0,
-            };
-            sinon.stub(mockWorkspaceFolder.uri, "path").value("C:/workspace");
-            workspaceStub.value([mockWorkspaceFolder]);
-        });
-
-        it("should return game/audio when it exists", () => {
-            mockFs({
-                "C:/workspace/game/audio": {},
-            });
-
-            expect(getAudioFolder()).to.equal("C:/workspace/game/audio");
-        });
-
-        it("should fallback to workspace/audio when game/audio doesn't exist", () => {
-            mockFs({
-                "C:/workspace/audio": {},
-            });
-
-            expect(getAudioFolder()).to.equal("C:/workspace/audio");
-        });
-    });
-
-    describe("getNavigationJsonFilepath", () => {
-        beforeEach(() => {
-            const mockWorkspaceFolder: WorkspaceFolder = {
-                uri: Uri.parse("file:///C:/workspace"),
-                name: "workspace",
-                index: 0,
-            };
-            sinon.stub(mockWorkspaceFolder.uri, "path").value("C:/workspace");
-            workspaceStub.value([mockWorkspaceFolder]);
-        });
-
-        it("should return path to saves/navigation.json in game folder", () => {
-            mockFs({
-                "C:/workspace/game/saves/navigation.json": "{}",
-            });
-
-            expect(getNavigationJsonFilepath()).to.equal("C:/workspace/game/saves/navigation.json");
-        });
-
-        it("should return path to saves/navigation.json in workspace root", () => {
-            mockFs({
-                "C:/workspace/saves/navigation.json": "{}",
-            });
-
-            expect(getNavigationJsonFilepath()).to.equal("C:/workspace/saves/navigation.json");
+    describe("isRenpyDocument", () => {
+        it("recognizes renpy scripts and _ren.py modules", () => {
+            expect(isRenpyDocument({ languageId: "renpy", fileName: "/game/script.rpy" })).to.equal(true);
+            expect(isRenpyDocument({ languageId: "python", fileName: "/game/helpers_ren.py" })).to.equal(true);
+            expect(isRenpyDocument({ languageId: "python", fileName: "/game/helpers.py" })).to.equal(false);
         });
     });
 });

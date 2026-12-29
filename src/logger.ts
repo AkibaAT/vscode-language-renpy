@@ -1,83 +1,84 @@
-import { ExtensionContext, LogLevel, StatusBarAlignment, window } from "vscode";
+import { Disposable, ExtensionContext, ExtensionMode, LogLevel, LogOutputChannel, StatusBarAlignment, StatusBarItem, window } from "vscode";
 
-import { isShippingBuild } from "./extension";
+let outputChannel: LogOutputChannel | undefined;
+let statusBar: StatusBarItem | undefined;
+let shippingBuild = true;
 
-const outputChannel = window.createOutputChannel("Ren'Py Language Extension", { log: true });
-const statusBar = window.createStatusBarItem(StatusBarAlignment.Right, 100);
-
-export function initializeLoggingSystems(context: ExtensionContext) {
-    context.subscriptions.push(outputChannel);
-
-    outputChannel.clear();
-
-    statusBar.name = "Ren'Py Language Extension Status";
-    statusBar.tooltip = "Ren'Py Language Extension Status";
-    context.subscriptions.push(statusBar);
+function getOutputChannel(): LogOutputChannel {
+    if (!outputChannel) outputChannel = window.createOutputChannel("Ren'Py Language Extension", { log: true });
+    return outputChannel;
 }
 
-export function updateStatusBar(text: string) {
+function getStatusBar(): StatusBarItem {
+    if (!statusBar) {
+        statusBar = window.createStatusBarItem(StatusBarAlignment.Right, 100);
+        statusBar.name = "Ren'Py Language Extension Status";
+        statusBar.tooltip = "Ren'Py Language Extension Status";
+    }
+    return statusBar;
+}
+
+/** Initializes the extension output channel and status bar item. */
+export function initializeLoggingSystems(context: ExtensionContext): void {
+    shippingBuild = context.extensionMode !== ExtensionMode.Development;
+    const channel = getOutputChannel();
+    const bar = getStatusBar();
+    channel.clear();
+    context.subscriptions.push(
+        new Disposable(() => {
+            channel.dispose();
+            if (outputChannel === channel) outputChannel = undefined;
+            bar.dispose();
+            if (statusBar === bar) statusBar = undefined;
+        })
+    );
+}
+
+/** Updates the extension status bar text, hiding it when empty. */
+export function updateStatusBar(text: string): void {
+    const bar = getStatusBar();
     if (text === "") {
-        statusBar.hide();
+        bar.hide();
         return;
     }
 
-    logCatMessage(LogLevel.Info, LogCategory.Status, text);
-    statusBar.text = text;
-    statusBar.show();
+    writeLog(LogLevel.Info, "[Status]", text);
+    bar.text = text;
+    bar.show();
 }
 
-export const enum LogCategory {
-    Default,
-    Status,
-    Parser,
-    Tokenizer,
-}
-
-function getLogCategoryPrefix(category: LogCategory): string {
-    switch (category) {
-        case LogCategory.Default:
-            return "[Default]";
-        case LogCategory.Status:
-            return "[Status]";
-        case LogCategory.Parser:
-            return "[Parser]";
-        case LogCategory.Tokenizer:
-            return "[Tokenizer]";
-    }
-}
-
+/** Writes a log entry to the extension output channel. */
 export function logMessage(level: LogLevel, message: string): void {
-    logCatMessage(level, LogCategory.Default, message);
+    writeLog(level, "[Default]", message);
 }
 
-export function logCatMessage(level: LogLevel, category: LogCategory, message: string): void {
-    const outputMsg = `${getLogCategoryPrefix(category)} > ${message}`;
+function writeLog(level: LogLevel, prefix: string, message: string): void {
+    const outputMsg = `${prefix} > ${message}`;
+    const channel = getOutputChannel();
 
     switch (level) {
         case LogLevel.Trace:
-            outputChannel.trace(outputMsg);
+            channel.trace(outputMsg);
             break;
         case LogLevel.Debug:
-            outputChannel.debug(outputMsg);
+            channel.debug(outputMsg);
             break;
         case LogLevel.Info:
-            outputChannel.info(outputMsg);
+            channel.info(outputMsg);
             break;
         case LogLevel.Warning:
-            outputChannel.warn(outputMsg);
+            channel.warn(outputMsg);
             break;
         case LogLevel.Error:
-            outputChannel.error(outputMsg);
+            channel.error(outputMsg);
             break;
     }
 
     debugLog(level, outputMsg);
 }
 
-function debugLog(level: LogLevel, message: string) {
-    if (isShippingBuild()) {
-        return;
-    }
+function debugLog(level: LogLevel, message: string): void {
+    if (shippingBuild) return;
 
     switch (level) {
         case LogLevel.Trace:
@@ -98,6 +99,7 @@ function debugLog(level: LogLevel, message: string) {
     }
 }
 
+/** Logs a message and displays a matching VS Code notification toast. */
 export function logToast(level: LogLevel, message: string): void {
     logMessage(level, message);
 

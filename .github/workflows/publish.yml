@@ -1,0 +1,224 @@
+name: Build and Publish
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to pin in manifests (defaults to latest stable release)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Check Version
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # A suffix such as -beta.1 marks a pre-release.
+      - name: Compare tag with package.json
+        id: tag
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not like v1.0.0 or v1.0.0-beta.1."
+            exit 1
+          fi
+          VERSION=$(node -p "require('./package.json').version")
+          if [[ "${BASH_REMATCH[1]}" != "$VERSION" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $VERSION in package.json."
+            exit 1
+          fi
+          if [[ -n "${BASH_REMATCH[2]}" ]]; then PRERELEASE=true; else PRERELEASE=false; fi
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Check
+    if: github.event_name == 'push'
+    needs: version
+    permissions:
+      contents: read
+      checks: write
+    uses: ./.github/workflows/pr-check.yml
+
+  release:
+    name: Create Release
+    if: github.event_name == 'push'
+    needs: [version, check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download extension
+        uses: actions/download-artifact@v8
+        with:
+          name: language-renpy-package
+
+      - name: Create GitHub Release
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag: ${{ github.ref_name }}
+          name: "Oka'Py Extension ${{ github.ref_name }}"
+          generateReleaseNotes: true
+          prerelease: ${{ needs.version.outputs.prerelease }}
+          artifacts: "language-renpy-okapy.vsix"
+          artifactErrorsFailBuild: true
+
+  deploy:
+    name: Deploy Manifests
+    needs: [version, release]
+    if: always() && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/development') || (needs.version.result == 'success' && needs.release.result == 'success' && needs.version.outputs.prerelease == 'false'))
+    # OpenSSL 3.5 is required for ML-DSA-65 manifest signing.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            manifests
+            .github/requirements
+
+      - name: Download release package (tag push)
+        if: github.event_name == 'push'
+        uses: actions/download-artifact@v8
+        with:
+          name: language-renpy-package
+
+      - name: Resolve release tag and package (manual dispatch)
+        id: dispatch
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ -n "$INPUT_TAG" ]]; then
+            if [[ ! "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Invalid stable release tag: $INPUT_TAG"
+              exit 1
+            fi
+            RELEASE_TAG="$INPUT_TAG"
+          else
+            RELEASE_TAG=$(gh release view --json tagName -q .tagName)
+          fi
+          if [[ -z "$RELEASE_TAG" ]]; then
+            echo "::error::Could not determine release tag to pin."
+            exit 1
+          fi
+          gh release download "$RELEASE_TAG" --pattern language-renpy-okapy.vsix
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Pin release manifest URL and checksum
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || steps.dispatch.outputs.tag }}
+        run: |
+          if [[ -z "$RELEASE_TAG" || ! -f language-renpy-okapy.vsix ]]; then
+            echo "::error::Missing release tag or VSIX package for manifest pinning."
+            exit 1
+          fi
+          VSIX_SHA256=$(sha256sum language-renpy-okapy.vsix | awk '{print $1}')
+          TAG_URL="https://github.com/AkibaAT/vscode-language-renpy/releases/download/${RELEASE_TAG}/language-renpy-okapy.vsix"
+          python3 - "$TAG_URL" "$VSIX_SHA256" << 'PIN_EOF'
+          import pathlib, re, sys
+
+          url, sha = sys.argv[1], sys.argv[2]
+          assert len(sha) == 64, f"Unexpected SHA-256 length: {sha!r}"
+          for path in (pathlib.Path("manifests/vscode.py"), pathlib.Path("manifests/upgrade_extension.py")):
+              text = path.read_text(encoding="utf-8")
+              text, n_url = re.subn(r'^EXTENSION_URL = ".*"$', f'EXTENSION_URL = "{url}"', text, count=1, flags=re.M)
+              text, n_sha = re.subn(r'^EXTENSION_SHA256 = ".*"$', f'EXTENSION_SHA256 = "{sha}"', text, count=1, flags=re.M)
+              assert n_url == 1 and n_sha == 1, f"Failed to pin manifest {path}"
+              path.write_text(text, encoding="utf-8")
+          PIN_EOF
+
+      - name: Install 1Password CLI
+        uses: 1password/install-cli-action@143a85f84a90555d121cde2ff5872e393a47ab9f # v1
+
+      - name: Install ecdsa for signing
+        run: |
+          pip install --break-system-packages --only-binary :all: --require-hashes -r .github/requirements/deploy.txt
+
+      - name: Sign manifests and load deploy credentials
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: |
+          set +x
+          umask 077
+          SIGNING_KEY=$(mktemp)
+          SIGNING_KEY_MLDSA=$(mktemp)
+          MANIFEST_DIGEST=$(mktemp)
+          trap 'rm -f "$SIGNING_KEY" "$SIGNING_KEY_MLDSA" "$MANIFEST_DIGEST"' EXIT
+
+          DEPLOY_HOST=$(op read "op://renpy/okapy_deploy/host")
+          DEPLOY_PATH_EXTENSIONS=$(op read "op://renpy/okapy_deploy/extensions_path")
+          DEPLOY_KEY=$(op read "op://renpy/okapy_deploy/private_key")
+
+          echo "::add-mask::$DEPLOY_HOST"
+          echo "::add-mask::$DEPLOY_PATH_EXTENSIONS"
+          while IFS= read -r line; do
+            if [[ -n "$line" ]]; then
+              echo "::add-mask::$line"
+            fi
+          done <<< "$DEPLOY_KEY"
+
+          EOF_DELIM=$(openssl rand -hex 16)
+          {
+            echo "DEPLOY_HOST=$DEPLOY_HOST"
+            echo "DEPLOY_PATH_EXTENSIONS=$DEPLOY_PATH_EXTENSIONS"
+            echo "DEPLOY_KEY<<$EOF_DELIM"
+            printf '%s\n' "$DEPLOY_KEY"
+            echo "$EOF_DELIM"
+          } >> "$GITHUB_ENV"
+
+          op read "op://renpy/manifest.pem/manifest.pem" --force --out-file "$SIGNING_KEY"
+          op read "op://renpy/manifest_mldsa.pem/manifest_mldsa.pem" --force --out-file "$SIGNING_KEY_MLDSA"
+
+          # Sign manifests with ECDSA-SHA1 (.sig) as expected by older Ren'Py launchers.
+          python3 - "$SIGNING_KEY" << 'SIGN_EOF'
+          import sys
+          import ecdsa
+
+          def sign_file(filepath, key_file):
+              with open(key_file, "r", encoding="utf-8") as f:
+                  key = ecdsa.SigningKey.from_pem(f.read())
+              with open(filepath, "rb") as f:
+                  data = f.read()
+              signature = key.sign(data)
+              with open(filepath + ".sig", "wb") as f:
+                  f.write(signature)
+              print(f"Signed: {filepath}.sig")
+
+          sign_file("manifests/vscode.py", sys.argv[1])
+          sign_file("manifests/upgrade_extension.py", sys.argv[1])
+          SIGN_EOF
+
+          # Sign manifests with ML-DSA-65 (.mldsa) over their SHA-512 digest.
+          for manifest in manifests/vscode.py manifests/upgrade_extension.py; do
+            openssl dgst -sha512 -binary "$manifest" > "$MANIFEST_DIGEST"
+            openssl pkeyutl -sign -rawin -inkey "$SIGNING_KEY_MLDSA" -in "$MANIFEST_DIGEST" -out "${manifest}.mldsa"
+            echo "Signed: ${manifest}.mldsa"
+          done
+
+          # Signature files were created under umask 077; make them world-readable for nginx.
+          chmod 644 manifests/*.sig manifests/*.mldsa
+
+      - name: Deploy manifests using rsync
+        uses: burnett01/rsync-deployments@b8733f9f81fe2d9c29b756e57cd373429be7bae2 # 9
+        with:
+          switches: -avz --chmod=F644
+          path: manifests/
+          remote_path: ${{ env.DEPLOY_PATH_EXTENSIONS }}/vscode/
+          remote_host: ${{ env.DEPLOY_HOST }}
+          remote_user: okapy-deploy
+          remote_key: ${{ env.DEPLOY_KEY }}

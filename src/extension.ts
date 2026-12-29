@@ -2,301 +2,488 @@
 //
 // Licensed under MIT License. See LICENSE in the project root for license information.
 
-import * as cp from "child_process";
-import * as fs from "fs";
+import * as cp from "node:child_process";
+import * as fs from "node:fs";
+import { basename, relative, sep } from "node:path";
+
 import {
     commands,
     debug,
-    DebugConfiguration,
     DebugConfigurationProviderTriggerKind,
+    DebugSession,
     ExtensionContext,
-    ExtensionMode,
     languages,
+    Location,
     LogLevel,
     Position,
-    ProviderResult,
     Range,
+    StatusBarAlignment,
     tasks,
-    TextDocument,
     Uri,
+    ViewColumn,
     window,
     workspace,
 } from "vscode";
 
-import { cleanUpPath, getAudioFolder, getImagesFolder, getNavigationJsonFilepath, getWorkspaceFolder, stripWorkspaceFromFile } from "src/utilities";
+import { openFileAtLine } from "src/utilities/editor";
+import { getWorkspaceFolder, RENPY_DOCUMENT_SELECTOR, renpySpawnCwd, stripWorkspaceFromFile } from "src/utilities/vscode-workspace";
 
-import { registerDebugDecorator, unregisterDebugDecorator } from "./tokenizer/debug-decorator";
-import { Tokenizer } from "./tokenizer/tokenizer";
-import { registerColorProvider } from "./color";
-import { registerCompletionProvider } from "./completion";
-import { Configuration } from "./configuration";
-import { RenpyAdapterDescriptorFactory, RenpyConfigurationProvider } from "./debugger";
-import { registerDefinitionProvider } from "./definition";
-import { diagnosticsInit } from "./diagnostics";
-import { registerHoverProvider } from "./hover";
+import { EngineReport, MediaReport, requests, StoryGraph, TranslationReport, ValidationReport } from "./server/requests";
+import { showAssetAudit } from "./asset-audit";
+import { checkWorkspaceTrusted, Configuration, isValidExecutable } from "./configuration";
+import { isDebuggable, RenpyAdapterDescriptorFactory, RenpyConfigurationProvider } from "./debugger";
+import { registerDebuggerViews } from "./debugger-views";
+import { registerCursorFollower } from "./follow-cursor";
+import { RenpyInlineValuesProvider } from "./inline-values";
 import { initializeLoggingSystems, logMessage, logToast, updateStatusBar } from "./logger";
-import { getStatusBarText, NavigationData } from "./navigation-data";
-import { registerSymbolProvider } from "./outline";
-import { registerReferencesProvider } from "./references";
-import { registerSemanticTokensProvider } from "./semantics";
-import { registerSignatureProvider } from "./signature";
+import { disposeLspClient, getLspClient, requestFromProject, requestLabelAt, startLspClient, stopLspClient } from "./lsp-client";
+import { registerMediaHover } from "./media-hover";
+import { registerProjectOutline } from "./project-outline";
+import { StoryGraphView } from "./story-graph-view";
 import { RenpyTaskProvider } from "./task-provider";
+import { TranslationView } from "./translation-view";
 
-let extensionMode: ExtensionMode = null!;
+function isLspEnabled(): boolean {
+    return workspace.getConfiguration("renpy.lsp").get<boolean>("enabled", true);
+}
 
-export function isShippingBuild(): boolean {
-    return extensionMode !== ExtensionMode.Development;
+function registerLspViews(context: ExtensionContext): void {
+    registerProjectOutline(context);
+    context.subscriptions.push(...registerMediaHover());
+}
+
+/** A `Location` as it arrives in a code lens command's JSON arguments. */
+interface LspLocation {
+    uri: string;
+    range: {
+        start: { line: number; character: number };
+        end: { line: number; character: number };
+    };
 }
 
 export async function activate(context: ExtensionContext): Promise<void> {
-    extensionMode = context.extensionMode;
     initializeLoggingSystems(context);
     updateStatusBar("$(sync~spin) Loading Ren'Py extension...");
 
     Configuration.initialize(context);
+    registerLspViews(context);
 
-    // Subscribe to supported language features
-    context.subscriptions.push(registerHoverProvider());
-    context.subscriptions.push(registerDefinitionProvider());
-    context.subscriptions.push(registerSymbolProvider());
-    context.subscriptions.push(registerSignatureProvider());
-    context.subscriptions.push(registerCompletionProvider());
-    context.subscriptions.push(registerColorProvider());
-    context.subscriptions.push(registerReferencesProvider());
-    context.subscriptions.push(registerSemanticTokensProvider());
+    if (isLspEnabled()) {
+        await startLspClient(context);
+    }
 
-    // diagnostics (errors and warnings)
-    const diagnostics = languages.createDiagnosticCollection("renpy");
-    context.subscriptions.push(diagnostics);
-
-    // A TextDocument was saved
     context.subscriptions.push(
-        workspace.onDidSaveTextDocument((document) => {
-            if (document.languageId !== "renpy") {
+        workspace.onDidChangeConfiguration((event) => {
+            if (!event.affectsConfiguration("renpy.lsp.enabled")) return;
+            if (isLspEnabled()) {
+                void startLspClient(context);
+            } else {
+                void stopLspClient();
+            }
+        }),
+        commands.registerCommand("renpy.restartLsp", async () => {
+            if (!isLspEnabled()) {
+                logToast(LogLevel.Info, "Ren'Py LSP is disabled via 'renpy.lsp.enabled'.");
                 return;
             }
+            await stopLspClient();
+            await startLspClient(context);
+        })
+    );
 
-            if (Configuration.isAutoSaveDisabled()) {
-                // only trigger document refreshes if file autoSave is off
+    context.subscriptions.push(
+        // Code lenses arrive with JSON-serialized arguments, so convert them to real VS Code objects for the built-in peek command.
+        commands.registerCommand(
+            "renpy.showReferences",
+            async (uriString: string, position: { line: number; character: number }, locations: LspLocation[]) => {
+                const uri = Uri.parse(uriString);
+                const pos = new Position(position.line, position.character);
+                const references = (locations ?? []).map(
+                    (l) =>
+                        new Location(
+                            Uri.parse(l.uri),
+                            new Range(
+                                new Position(l.range.start.line, l.range.start.character),
+                                new Position(l.range.end.line, l.range.end.character)
+                            )
+                        )
+                );
+                await window.showTextDocument(uri, { preserveFocus: false });
+                await commands.executeCommand("editor.action.showReferences", uri, pos, references);
+            }
+        )
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.checkLspConfig", async () => {
+            const server = Uri.joinPath(context.extensionUri, "dist", "language-server.js").fsPath;
+
+            const issues: string[] = [];
+            if (!isLspEnabled()) issues.push("The language server is disabled by 'renpy.lsp.enabled'.");
+            if (!fs.existsSync(server)) issues.push("The bundled server is missing. Reinstall the extension.");
+            if (isLspEnabled() && !getLspClient()) issues.push("The language server is not running. Its output channel says why.");
+
+            if (issues.length > 0) {
+                window.showWarningMessage(`Ren'Py LSP issues:\n${issues.join("\n")}`);
                 return;
             }
+            const report = await requestFromProject<EngineReport>(requests.engine);
+            const engine = report?.version
+                ? `This project uses Ren'Py ${report.version}.`
+                : "It does not know which Ren'Py release this project uses. Set renpy.targetVersion to get version checks.";
+            window.showInformationMessage(`The Ren'Py language server is running. ${engine}`);
+        })
+    );
 
-            if (Configuration.compileOnDocumentSave() && workspace.isTrusted) {
-                if (!NavigationData.isCompiling) {
-                    ExecuteRenpyCompile();
-                }
-            }
-
-            if (!NavigationData.isImporting) {
-                updateStatusBar("$(sync~spin) Initializing Ren'Py static data...");
+    context.subscriptions.push(
+        commands.registerCommand("renpy.debug.runFromLabel", async (label: string, uri: string, line: number) => {
+            const session = debug.activeDebugSession;
+            if (isDebuggable(session)) {
                 try {
-                    const uri = Uri.file(document.fileName);
-                    const filename = stripWorkspaceFromFile(uri.path);
-                    NavigationData.clearScannedDataForFile(filename);
-                    NavigationData.scanDocumentForClasses(filename, document);
-                    updateStatusBar(getStatusBarText());
+                    await session.customRequest("jumpToLabel", { label });
                 } catch (error) {
-                    updateStatusBar("Failed to load Ren'Py static data...");
-                    logMessage(LogLevel.Error, error as string);
+                    window.showErrorMessage(`Failed to jump to label '${label}': ${error}`);
                 }
+            } else {
+                const docUri = Uri.parse(uri);
+                const folder = workspace.getWorkspaceFolder(docUri) ?? workspace.workspaceFolders?.[0];
+                const warpPath = folder ? relative(folder.uri.fsPath, docUri.fsPath).split(sep).join("/") : stripWorkspaceFromFile(docUri.path);
+                await debug.startDebugging(folder, {
+                    type: "renpy",
+                    request: "launch",
+                    name: `Ren'Py: Run from ${label}`,
+                    command: "run",
+                    args: ["--warp", `${warpPath}:${line}`],
+                });
             }
         })
     );
 
-    // diagnostics (errors and warnings)
-    diagnosticsInit(context);
-
-    // custom command - refresh data
-    const refreshCommand = commands.registerCommand("renpy.refreshNavigationData", async () => {
-        updateStatusBar("$(sync~spin) Refreshing Ren'Py navigation data...");
-        try {
-            await NavigationData.refresh(true);
-        } catch (error) {
-            logMessage(LogLevel.Error, error as string);
-        } finally {
-            updateStatusBar(getStatusBarText());
-        }
-    });
-    context.subscriptions.push(refreshCommand);
-
-    // custom command - jump to location
-    const gotoFileLocationCommand = commands.registerCommand("renpy.jumpToFileLocation", (args) => {
-        const uri = Uri.file(cleanUpPath(args.uri.path));
-        const range = new Range(args.range[0].line, args.range[0].character, args.range[0].line, args.range[0].character);
-        try {
-            window.showTextDocument(uri, { selection: range });
-        } catch (error) {
-            logToast(LogLevel.Warning, `Could not jump to the location (error: ${error})`);
-        }
-    });
-    context.subscriptions.push(gotoFileLocationCommand);
-
-    const migrateOldFilesCommand = commands.registerCommand("renpy.migrateOldFiles", async () => {
-        if (workspace != null) {
-            const altURIs = await workspace.findFiles("**/*.rpyc", null, 50);
-            altURIs.forEach(async (uri) => {
-                const sourceFile = Uri.parse(uri.toString().replace(".rpyc", ".rpy"));
-                try {
-                    await workspace.fs.stat(sourceFile);
-                } catch (error) {
-                    const endOfPath = uri.toString().replace("game", "old-game").lastIndexOf("/");
-                    const properLocation = Uri.parse(uri.toString().replace("game", "old-game"));
-                    const oldDataDirectory = Uri.parse(properLocation.toString().substring(0, endOfPath));
-                    workspace.fs.createDirectory(oldDataDirectory);
-                    workspace.fs
-                        .readFile(uri)
-                        .then((data) => workspace.fs.writeFile(properLocation, data))
-                        .then(() => workspace.fs.delete(uri));
-                }
-            });
-        }
-    });
-    context.subscriptions.push(migrateOldFilesCommand);
-
-    // custom command - toggle token debug view
-    let isShowingTokenDebugView = false;
-    const toggleTokenDebugViewCommand = commands.registerCommand("renpy.toggleTokenDebugView", async () => {
-        if (!isShowingTokenDebugView) {
-            logToast(LogLevel.Info, "Enabled token debug view");
-            Tokenizer.clearTokenCache();
-            await registerDebugDecorator(context);
-        } else {
-            logToast(LogLevel.Info, "Disabled token debug view");
-            unregisterDebugDecorator();
-        }
-        isShowingTokenDebugView = !isShowingTokenDebugView;
-    });
-    context.subscriptions.push(toggleTokenDebugViewCommand);
-
-    // custom command - call renpy to run workspace
-    const runCommand = commands.registerCommand("renpy.runCommand", () => {
-        if (!checkWorkspaceTrusted()) {
-            return;
-        }
-
-        //EsLint recommends config be removed as it has already been declared in a previous scope
-        const rpyPath = Configuration.getRenpyExecutablePath();
-
-        if (!isValidExecutable(rpyPath)) {
-            logToast(LogLevel.Error, "Ren'Py executable location not configured or is invalid.");
-            return;
-        }
-
-        //call renpy
-        const result = RunWorkspaceFolder();
-        if (result) {
-            logMessage(LogLevel.Info, "Ren'Py is running successfully");
-        } else {
-            logToast(LogLevel.Error, "Ren'Py failed to run.");
-        }
-    });
-    context.subscriptions.push(runCommand);
-
-    // custom command - call renpy to compile
-    const compileCommand = commands.registerCommand("renpy.compileNavigationData", () => {
-        // check Settings has the path to Ren'Py executable
-        // Call Ren'Py with the workspace folder and the json-dump argument
-        if (!checkWorkspaceTrusted()) {
-            return;
-        }
-
-        if (!isValidExecutable(Configuration.getRenpyExecutablePath())) {
-            logToast(LogLevel.Error, "Ren'Py executable location not configured or is invalid.");
-            return;
-        }
-
-        // call renpy
-        const result = ExecuteRenpyCompile();
-        if (result) {
-            logToast(LogLevel.Info, "Ren'Py compilation has completed.");
-        }
-    });
-    context.subscriptions.push(compileCommand);
-
-    const filepath = getNavigationJsonFilepath();
-    const jsonFileExists = fs.existsSync(filepath);
-    if (!jsonFileExists) {
-        logMessage(LogLevel.Warning, "Navigation.json file is missing.");
-    }
-
-    // Detect file system change to the navigation.json file and trigger a refresh
-    updateStatusBar("$(sync~spin) Initializing Ren'Py static data...");
-    try {
-        await NavigationData.init(context.extensionPath);
-        updateStatusBar(getStatusBarText());
-    } catch (error) {
-        updateStatusBar("Failed to load Ren'Py static data...");
-        logMessage(LogLevel.Error, error as string);
-    }
-
-    try {
-        fs.watch(getNavigationJsonFilepath(), async (event, filename) => {
-            if (!filename) {
+    context.subscriptions.push(
+        commands.registerCommand("renpy.validateAndRun", async () => {
+            const client = getLspClient();
+            if (!client) {
+                logToast(LogLevel.Warning, "Ren'Py LSP is not running.");
                 return;
             }
 
-            logMessage(LogLevel.Debug, `${filename} changed`);
-            updateStatusBar("$(sync~spin) Refreshing Ren'Py navigation data...");
+            updateStatusBar("$(sync~spin) Validating project...");
+            let shouldRun = true;
             try {
-                await NavigationData.refresh();
+                const result = (await requestFromProject<ValidationReport>(requests.validate)) ?? { errors: [], scripts: 0 };
+
+                if (result.errors.length > 0) {
+                    const items = result.errors.map((e) => ({
+                        label: `$(error) ${basename(e.path)}:${e.line + 1}`,
+                        description: e.message,
+                        detail: workspace.asRelativePath(e.path, false),
+                        error: e,
+                    }));
+                    const choice = await window.showWarningMessage(
+                        `Found ${result.errors.length} error(s) in ${result.scripts} files. Run anyway?`,
+                        { modal: false },
+                        "Run Anyway",
+                        "Show Errors"
+                    );
+                    if (choice === "Show Errors") {
+                        for (const e of result.errors) {
+                            logMessage(LogLevel.Error, `${e.path}:${e.line + 1}: ${e.message}`);
+                        }
+                        const picked = await window.showQuickPick(items, {
+                            placeHolder: "Select a parse error to open",
+                            matchOnDescription: true,
+                            matchOnDetail: true,
+                        });
+                        if (picked) await openFileAtLine(Uri.file(picked.error.path), picked.error.line);
+                        shouldRun = false;
+                    } else if (choice !== "Run Anyway") {
+                        shouldRun = false;
+                    }
+                } else {
+                    logToast(LogLevel.Info, `No errors in ${result.scripts} files.`);
+                }
             } catch (error) {
-                logMessage(LogLevel.Error, `${Date()}: error refreshing NavigationData: ${error}`);
+                logToast(LogLevel.Warning, `Validation failed: ${error}`);
             } finally {
-                updateStatusBar(getStatusBarText());
+                updateStatusBar("");
             }
-        });
-    } catch (error) {
-        logMessage(LogLevel.Error, `Watch navigation.json file error: ${error}`);
-    }
 
-    if (Configuration.shouldWatchFoldersForChanges()) {
-        logMessage(LogLevel.Info, "Starting Watcher for images folder.");
-        try {
-            fs.watch(getImagesFolder(), { recursive: true }, async (event, filename) => {
-                if (filename && event === "rename") {
-                    logMessage(LogLevel.Debug, `${filename} created/deleted`);
-                    await NavigationData.scanForImages();
+            if (shouldRun) await commands.executeCommand("renpy.runCommand");
+        })
+    );
+
+    const translationView = new TranslationView(
+        context,
+        () => requestFromProject<TranslationReport>(requests.translations),
+        (uri, line) => openFileAtLine(uri, line, { column: ViewColumn.Beside, preview: true })
+    );
+    context.subscriptions.push(
+        translationView,
+        commands.registerCommand("renpy.checkTranslations", async () => {
+            const client = getLspClient();
+            if (!client) {
+                logToast(LogLevel.Warning, "Ren'Py LSP is not running.");
+                return;
+            }
+
+            updateStatusBar("$(sync~spin) Checking translations...");
+            try {
+                await translationView.show();
+            } catch (error) {
+                logToast(LogLevel.Warning, `Translation check failed: ${error}`);
+            }
+            updateStatusBar("");
+        })
+    );
+
+    context.subscriptions.push(
+        commands.registerCommand("renpy.auditAssets", async () => {
+            const client = getLspClient();
+            if (!client) {
+                logToast(LogLevel.Warning, "Ren'Py LSP is not running.");
+                return;
+            }
+
+            updateStatusBar("$(sync~spin) Auditing assets...");
+            try {
+                await showAssetAudit(() => requestFromProject<MediaReport>(requests.media));
+            } catch (error) {
+                logToast(LogLevel.Warning, `Asset audit failed: ${error}`);
+            }
+            updateStatusBar("");
+        })
+    );
+
+    const storyGraphView = new StoryGraphView(
+        context,
+        async () => (await requestFromProject<StoryGraph>(requests.graph)) ?? { nodes: [], edges: [] },
+        (uri, line, column, newTab) => openFileAtLine(uri, line, { column, preview: !newTab })
+    );
+    context.subscriptions.push(
+        storyGraphView,
+        commands.registerCommand("renpy.showDialogueGraph", async () => {
+            const client = getLspClient();
+            if (!client) {
+                logToast(LogLevel.Warning, "Ren'Py LSP is not running.");
+                return;
+            }
+
+            updateStatusBar("$(sync~spin) Building dialogue graph...");
+            try {
+                await storyGraphView.show();
+            } catch (error) {
+                logToast(LogLevel.Warning, `Dialogue graph failed: ${error}`);
+            }
+            updateStatusBar("");
+        })
+    );
+
+    context.subscriptions.push(languages.registerInlineValuesProvider(RENPY_DOCUMENT_SELECTOR, new RenpyInlineValuesProvider()));
+
+    registerDebuggerViews(context);
+    registerCursorFollower(context);
+
+    const migrateOldFilesCommand = commands.registerCommand("renpy.migrateOldFiles", async () => {
+        if (!checkWorkspaceTrusted()) return;
+        const altURIs = await workspace.findFiles("**/*.rpyc", null);
+        const orphaned: Uri[] = [];
+        for (const uri of altURIs) {
+            const raw = uri.toString();
+            if (raw.lastIndexOf("/game/") < 0) continue;
+            const candidates = [Uri.parse(raw.replace(/\.rpyc$/, ".rpy")), Uri.parse(raw.replace(/\.rpyc$/, "_ren.py"))];
+            let hasSource = false;
+            for (const candidate of candidates) {
+                try {
+                    await workspace.fs.stat(candidate);
+                    hasSource = true;
+                    break;
+                } catch {
+                    // Check next candidate source path.
                 }
-            });
-        } catch (error) {
-            logMessage(LogLevel.Error, `Watch image folder error: ${error}`);
+            }
+            if (!hasSource) orphaned.push(uri);
+        }
+        if (orphaned.length === 0) {
+            logToast(LogLevel.Info, "No unused compiled (.rpyc) files found.");
+            return;
+        }
+        const label = orphaned.length === 1 ? "1 unused .rpyc file" : `${orphaned.length} unused .rpyc files`;
+        const confirm = await window.showWarningMessage(`Move ${label} to old-game?`, { modal: true }, "Move Files");
+        if (confirm !== "Move Files") return;
+
+        let moved = 0;
+        for (const uri of orphaned) {
+            const raw = uri.toString();
+            const lastGame = raw.lastIndexOf("/game/");
+            if (lastGame < 0) continue;
+            const properString = `${raw.slice(0, lastGame)}/old-game/${raw.slice(lastGame + "/game/".length)}`;
+            const endOfPath = properString.lastIndexOf("/");
+            if (endOfPath < 0) continue;
+            const properLocation = Uri.parse(properString);
+            const oldDataDirectory = Uri.parse(properString.substring(0, endOfPath));
+            await workspace.fs.createDirectory(oldDataDirectory);
+            const data = await workspace.fs.readFile(uri);
+            await workspace.fs.writeFile(properLocation, data);
+            await workspace.fs.delete(uri);
+            moved++;
+        }
+        logToast(LogLevel.Info, `Moved ${moved} unused compiled (.rpyc) file(s) to old-game.`);
+    });
+    context.subscriptions.push(migrateOldFilesCommand);
+
+    // Run the workspace with the configured Ren'Py executable.
+    const runStatusBar = window.createStatusBarItem("renpy-run-status", StatusBarAlignment.Right, 99);
+    runStatusBar.name = "Ren'Py Running Status";
+    context.subscriptions.push(runStatusBar);
+    let runningGames = 0;
+    const syncRunStatus = () => {
+        if (runningGames > 0) {
+            runStatusBar.text = "$(sync~spin) Running Ren'Py...";
+            runStatusBar.show();
+        } else {
+            runStatusBar.hide();
+        }
+    };
+
+    const runCommand = commands.registerCommand("renpy.runCommand", () => {
+        runWorkspaceFolder(
+            () => {
+                runningGames++;
+                syncRunStatus();
+            },
+            () => {
+                runningGames = Math.max(0, runningGames - 1);
+                syncRunStatus();
+            }
+        );
+    });
+    context.subscriptions.push(runCommand);
+
+    const debuggableSessions = new Map<string, DebugSession>();
+    const activeRenpyDebugSession = (): DebugSession | undefined =>
+        isDebuggable(debug.activeDebugSession) ? debug.activeDebugSession : debuggableSessions.values().next().value;
+
+    const runToLineCommand = commands.registerCommand("renpy.debug.runToLine", async () => {
+        const session = activeRenpyDebugSession();
+        if (!isDebuggable(session)) {
+            logToast(LogLevel.Warning, "No active Ren'Py debug session.");
+            return;
         }
 
-        logMessage(LogLevel.Info, "Starting Watcher for audio folder.");
+        const editor = window.activeTextEditor;
+        if (!editor) {
+            return;
+        }
+
+        // VS Code lines are 0-indexed while DAP lines are 1-indexed.
+        const line = editor.selection.active.line + 1;
+        const path = editor.document.uri.fsPath;
+
         try {
-            fs.watch(getAudioFolder(), { recursive: true }, async (event, filename) => {
-                if (filename && event === "rename") {
-                    logMessage(LogLevel.Debug, `${filename} created/deleted`);
-                    await NavigationData.scanForAudio();
-                }
+            await session.customRequest("runToLine", {
+                source: { path },
+                line,
             });
         } catch (error) {
-            logMessage(LogLevel.Error, `Watch audio folder error: ${error}`);
+            logToast(LogLevel.Error, `Run to line failed: ${error}`);
         }
-    }
+    });
+    context.subscriptions.push(runToLineCommand);
+
+    const jumpToLabelCommand = commands.registerCommand("renpy.debug.jumpToLabel", async () => {
+        const session = activeRenpyDebugSession();
+        if (!isDebuggable(session)) {
+            logToast(LogLevel.Warning, "No active Ren'Py debug session.");
+            return;
+        }
+
+        const editor = window.activeTextEditor;
+        if (!editor) {
+            logToast(LogLevel.Warning, "Open a Ren'Py script first.");
+            return;
+        }
+
+        const line = editor.selection.active.line + 1;
+        const path = editor.document.uri.fsPath;
+
+        try {
+            const labelName = await requestLabelAt(editor.document.uri.toString(), editor.selection.active.line);
+            if (labelName) {
+                await session.customRequest("jumpToLabel", { label: labelName });
+                return;
+            }
+
+            const response = await session.customRequest("gotoTargets", {
+                source: { path },
+                line,
+            });
+
+            const targets = response.targets || [];
+            if (targets.length === 0) {
+                logToast(LogLevel.Warning, "No labels found.");
+                return;
+            }
+
+            interface LabelItem {
+                label: string;
+                description: string;
+                targetId: number;
+            }
+
+            const items: LabelItem[] = targets.map((t: { label: string; line: number; id: number }) => ({
+                label: t.label,
+                description: `Line ${t.line}`,
+                targetId: t.id,
+            }));
+
+            const selected = await window.showQuickPick(items, {
+                placeHolder: "Select a label to jump to",
+            });
+
+            if (selected) {
+                await session.customRequest("goto", {
+                    threadId: 1,
+                    targetId: selected.targetId,
+                });
+            }
+        } catch (error) {
+            logToast(LogLevel.Error, `Jump to label failed: ${error}`);
+        }
+    });
+    context.subscriptions.push(jumpToLabelCommand);
+
+    updateStatusBar("");
 
     const factory = new RenpyAdapterDescriptorFactory();
+    context.subscriptions.push(factory);
     context.subscriptions.push(debug.registerDebugAdapterDescriptorFactory("renpy", factory));
+    context.subscriptions.push(debug.registerDebugAdapterTrackerFactory("renpy", factory));
     const provider = new RenpyConfigurationProvider();
     context.subscriptions.push(debug.registerDebugConfigurationProvider("renpy", provider));
     context.subscriptions.push(
         debug.registerDebugConfigurationProvider(
             "renpy",
-            {
-                provideDebugConfigurations(): ProviderResult<DebugConfiguration[]> {
-                    return [
-                        {
-                            type: "renpy",
-                            request: "launch",
-                            name: "Ren'Py: Launch",
-                            command: "run",
-                            args: [],
-                        },
-                    ];
-                },
-            },
+            { provideDebugConfigurations: () => provider.provideDebugConfigurations() },
             DebugConfigurationProviderTriggerKind.Dynamic
         )
+    );
+    const syncDebuggable = () =>
+        commands.executeCommand("setContext", "renpy.isDebuggable", debuggableSessions.size > 0 || isDebuggable(debug.activeDebugSession));
+    if (isDebuggable(debug.activeDebugSession)) debuggableSessions.set(debug.activeDebugSession.id, debug.activeDebugSession);
+    void syncDebuggable();
+    context.subscriptions.push(
+        debug.onDidStartDebugSession((session) => {
+            if (isDebuggable(session)) debuggableSessions.set(session.id, session);
+            void syncDebuggable();
+        }),
+        debug.onDidChangeActiveDebugSession((session) => {
+            if (isDebuggable(session)) debuggableSessions.set(session.id, session);
+            void syncDebuggable();
+        }),
+        debug.onDidTerminateDebugSession((session) => {
+            debuggableSessions.delete(session.id);
+            void syncDebuggable();
+        })
     );
 
     const taskProvider = new RenpyTaskProvider();
@@ -305,72 +492,48 @@ export async function activate(context: ExtensionContext): Promise<void> {
     logMessage(LogLevel.Info, "Ren'Py extension activated!");
 }
 
-export function deactivate() {
-    logMessage(LogLevel.Info, "Ren'Py extension deactivating");
-    fs.unwatchFile(getNavigationJsonFilepath());
+export function deactivate(): Promise<void> {
+    logMessage(LogLevel.Info, "Ren'Py extension deactivating.");
+    return disposeLspClient();
 }
 
-export function getKeywordPrefix(document: TextDocument, position: Position, range: Range): string | undefined {
-    if (range.start.character <= 0) {
-        return;
-    }
-    const rangeBefore = new Range(new Position(range.start.line, range.start.character - 1), new Position(range.end.line, range.start.character));
-    const spaceBefore = document.getText(rangeBefore);
-    if (spaceBefore === ".") {
-        const prevPosition = new Position(position.line, range.start.character - 1);
-        const prevRange = document.getWordRangeAtPosition(prevPosition);
-        if (prevRange) {
-            const prevWord = document.getText(prevRange);
-            if (prevWord === "music" || prevWord === "sound") {
-                // check for renpy.music.* or renpy.sound.*
-                const newPrefix = getKeywordPrefix(document, prevPosition, prevRange);
-                if (newPrefix === "renpy") {
-                    return `${newPrefix}.${prevWord}`;
-                }
-            }
-            if (prevWord !== "store") {
-                return prevWord;
-            }
-        }
-    }
-    return;
-}
+function runWorkspaceFolder(onStarted: () => void, onStopped: () => void): boolean {
+    if (!checkWorkspaceTrusted()) return false;
 
-/**
- * Reports whether the extension may launch Ren'Py on the workspace. Running Ren'Py executes the game's Python code,
- * so it is refused in Restricted Mode (an untrusted workspace), with an error toast explaining why.
- */
-export function checkWorkspaceTrusted(): boolean {
-    if (workspace.isTrusted) {
-        return true;
-    }
-
-    logToast(LogLevel.Error, "Ren'Py can't be run on an untrusted workspace. Trust the workspace to enable this.");
-    return false;
-}
-
-export function isValidExecutable(renpyExecutableLocation: string): boolean {
-    if (!renpyExecutableLocation || renpyExecutableLocation === "") {
-        return false;
-    }
-    return fs.existsSync(renpyExecutableLocation);
-}
-// Attempts to run renpy executable through console commands.
-export function RunWorkspaceFolder(): boolean {
-    const childProcess = ExecuteRunpyRun();
-    if (childProcess == null) {
+    const rpyPath = Configuration.getRenpyExecutablePath();
+    if (!isValidExecutable(rpyPath)) {
         logToast(LogLevel.Error, "Ren'Py executable location not configured or is invalid.");
         return false;
     }
+
+    const workFolder = getWorkspaceFolder();
+    if (!workFolder) {
+        logToast(LogLevel.Error, "Open a Ren'Py workspace folder before running Ren'Py.");
+        return false;
+    }
+
+    const childProcess = cp.spawn(rpyPath, [workFolder, "run"], {
+        cwd: renpySpawnCwd(rpyPath),
+        env: { ...process.env },
+    });
+    let started = false;
+    const stop = () => {
+        if (!started) return;
+        started = false;
+        onStopped();
+    };
     childProcess
         .on("spawn", () => {
-            updateStatusBar("$(sync~spin) Running Ren'Py...");
+            started = true;
+            logMessage(LogLevel.Info, "Ren'Py is running successfully.");
+            onStarted();
         })
         .on("error", (error) => {
-            logMessage(LogLevel.Error, `Ren'Py spawn error: ${error}`);
+            stop();
+            logToast(LogLevel.Error, `Failed to run Ren'Py: ${error.message}`);
         })
         .on("exit", () => {
-            updateStatusBar(getStatusBarText());
+            stop();
         });
     childProcess.stdout.on("data", (data) => {
         logMessage(LogLevel.Info, `Ren'Py stdout: ${data}`);
@@ -380,71 +543,4 @@ export function RunWorkspaceFolder(): boolean {
     });
 
     return true;
-}
-
-export function ExecuteRunpyRun(): cp.ChildProcessWithoutNullStreams | null {
-    if (!workspace.isTrusted) {
-        return null;
-    }
-
-    const rpyPath = Configuration.getRenpyExecutablePath();
-
-    if (!isValidExecutable(rpyPath)) {
-        return null;
-    }
-
-    const renpyPath = cleanUpPath(Uri.file(rpyPath).path);
-    const cwd = renpyPath.substring(0, renpyPath.lastIndexOf("/"));
-    const workFolder = getWorkspaceFolder();
-    const args: string[] = [`${workFolder}`, "run"];
-    return cp.spawn(rpyPath, args, {
-        cwd: `${cwd}`,
-        env: { PATH: process.env.PATH },
-    });
-}
-
-function ExecuteRenpyCompile(): boolean {
-    if (!workspace.isTrusted) {
-        return false;
-    }
-
-    const rpyPath = Configuration.getRenpyExecutablePath();
-    if (isValidExecutable(rpyPath)) {
-        const renpyPath = cleanUpPath(Uri.file(rpyPath).path);
-        const cwd = renpyPath.substring(0, renpyPath.lastIndexOf("/"));
-
-        let wf = getWorkspaceFolder();
-        if (wf.endsWith("/game")) {
-            wf = wf.substring(0, wf.length - 5);
-        }
-        const navData = getNavigationJsonFilepath();
-        //const args = `${wf} compile --json-dump ${navData}`;
-        const args: string[] = [`${wf}`, "compile", "--json-dump", `${navData}`];
-        try {
-            NavigationData.isCompiling = true;
-            updateStatusBar("$(sync~spin) Compiling Ren'Py navigation data...");
-            const result = cp.spawnSync(rpyPath, args, {
-                cwd: `${cwd}`,
-                env: { PATH: process.env.PATH },
-                encoding: "utf-8",
-                windowsHide: true,
-            });
-            if (result.error) {
-                logMessage(LogLevel.Error, `renpy spawn error: ${result.error}`);
-                return false;
-            }
-            if (result.stderr && result.stderr.length > 0) {
-                logMessage(LogLevel.Error, `renpy spawn stderr: ${result.stderr}`);
-                return false;
-            }
-        } catch (error) {
-            logMessage(LogLevel.Error, `renpy spawn error: ${error}`);
-            return false;
-        } finally {
-            NavigationData.isCompiling = false;
-            updateStatusBar(getStatusBarText());
-        }
-        return true;
-    }
-    return false;
 }

@@ -1,0 +1,175 @@
+#app {
+    gap: 14px;
+}
+
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 10px;
+}
+
+.card {
+    padding: 12px;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.card:hover {
+    border-color: var(--accent);
+}
+
+.card.active {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.card-top,
+.card-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.card-name {
+    font-weight: 600;
+    font-size: 14px;
+}
+
+.card-pct {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.progress {
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--line) 80%, var(--vscode-editor-background));
+    border: none;
+    overflow: hidden;
+}
+
+.progress-fill {
+    height: 100%;
+    background: var(--ok);
+}
+
+.detail {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.toolbar-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.groups {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.group {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.group-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border: none;
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.group-head:hover {
+    background: var(--vscode-list-hoverBackground, var(--surface));
+}
+
+.caret {
+    color: var(--muted);
+    width: 12px;
+}
+
+.group-path {
+    font-weight: 600;
+    flex: 1 1 auto;
+}
+
+.badge {
+    padding: 1px 7px;
+}
+
+.group-list {
+    border-top: 1px solid var(--line);
+}
+
+.row-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.row-main:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.line-num {
+    flex: 0 0 46px;
+    color: var(--muted);
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.row-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.dialogue {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.speaker {
+    padding: 0 5px;
+    border-radius: 3px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 11px;
+}
+
+.line-text {
+    word-break: break-word;
+}
+
+.id {
+    margin-top: 2px;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 11px;
+}

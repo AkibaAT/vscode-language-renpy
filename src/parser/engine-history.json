@@ -1,0 +1,391 @@
+{
+  "newestRelease": "8.6.2",
+  "atlProperties": {
+    "8.1.0": [
+      "anchorangle",
+      "anchorradius",
+      "orientation",
+      "point_to",
+      "show_cancels_hide",
+      "xrotate",
+      "yrotate",
+      "zrotate"
+    ],
+    "8.2.0": ["anchoraround"],
+    "8.3.0": [
+      "fps",
+      "gl_texture_wrap_tex0",
+      "gl_texture_wrap_tex1",
+      "gl_texture_wrap_tex2",
+      "gl_texture_wrap_tex3"
+    ],
+    "8.4.0": ["_reset"],
+    "8.5.0": ["gl_cull_face"],
+    "8.6.0": [
+      "gl_texture_scaling_tex0",
+      "gl_texture_scaling_tex1",
+      "gl_texture_scaling_tex2",
+      "gl_texture_scaling_tex3"
+    ]
+  },
+  "styleProperties": {
+    "8.1.0": ["xycenter"],
+    "8.2.0": [
+      "axis",
+      "emoji_font",
+      "extra_alt",
+      "group_alt",
+      "instance",
+      "prefer_emoji",
+      "ruby_line_leading",
+      "shaper"
+    ],
+    "8.3.0": [
+      "box_align",
+      "box_justify",
+      "keyboard_focus_insets",
+      "textshader"
+    ],
+    "8.4.0": ["font_features", "reading_order"],
+    "8.5.0": ["thumb_align"]
+  },
+  "textTags": {
+    "8.2.0": ["axis", "instance"],
+    "8.3.0": ["shader"],
+    "8.4.0": ["feature"]
+  },
+  "displayables": {
+    "8.1.0": ["areapicker"],
+    "8.6.0": ["_ime_candidates_placer"]
+  },
+  "displayableProperties": {
+    "add": {
+      "8.1.0": [
+        "anchorangle",
+        "anchorradius",
+        "orientation",
+        "point_to",
+        "prefer_screen_to_id",
+        "show_cancels_hide",
+        "xrotate",
+        "yrotate",
+        "zrotate"
+      ],
+      "8.2.0": ["anchoraround"],
+      "8.3.0": [
+        "fps",
+        "gl_texture_wrap_tex0",
+        "gl_texture_wrap_tex1",
+        "gl_texture_wrap_tex2",
+        "gl_texture_wrap_tex3"
+      ],
+      "8.5.0": ["gl_cull_face"],
+      "8.6.0": [
+        "gl_texture_scaling_tex0",
+        "gl_texture_scaling_tex1",
+        "gl_texture_scaling_tex2",
+        "gl_texture_scaling_tex3"
+      ]
+    },
+    "areapicker": {
+      "8.2.0": ["extra_alt", "group_alt"]
+    },
+    "bar": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.4.0": ["thumb_align"],
+      "8.6.0": ["action"]
+    },
+    "button": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.3.0": ["keyboard_focus_insets"]
+    },
+    "dismiss": {
+      "8.1.0": ["keysym", "prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"]
+    },
+    "drag": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt", "snapped"]
+    },
+    "draggroup": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"]
+    },
+    "fixed": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.3.0": ["box_align", "box_justify", "justify"]
+    },
+    "frame": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"]
+    },
+    "grid": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.4.0": ["bottom_to_top", "right_to_left"]
+    },
+    "hbox": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.3.0": ["box_align", "box_justify", "justify"]
+    },
+    "hotbar": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.5.0": ["thumb_align"]
+    },
+    "hotspot": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.3.0": ["keyboard_focus_insets"]
+    },
+    "icon": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"]
+    },
+    "iconbutton": {
+      "8.1.0": ["icon_xycenter", "text_textalign", "text_xycenter"],
+      "8.2.0": [
+        "icon_extra_alt",
+        "icon_group_alt",
+        "text_axis",
+        "text_emoji_font",
+        "text_extra_alt",
+        "text_group_alt",
+        "text_instance",
+        "text_prefer_emoji",
+        "text_shaper"
+      ],
+      "8.3.0": ["keyboard_focus_insets", "text_textshader"],
+      "8.4.0": ["text_font_features"],
+      "8.5.0": ["text_line_overlap_split"],
+      "8.5.1": ["text_safe"]
+    },
+    "image": {
+      "8.1.0": [
+        "anchorangle",
+        "anchorradius",
+        "orientation",
+        "point_to",
+        "prefer_screen_to_id",
+        "show_cancels_hide",
+        "xrotate",
+        "yrotate",
+        "zrotate"
+      ],
+      "8.2.0": ["anchoraround"],
+      "8.3.0": [
+        "fps",
+        "gl_texture_wrap_tex0",
+        "gl_texture_wrap_tex1",
+        "gl_texture_wrap_tex2",
+        "gl_texture_wrap_tex3"
+      ],
+      "8.5.0": ["gl_cull_face"],
+      "8.6.0": [
+        "gl_texture_scaling_tex0",
+        "gl_texture_scaling_tex1",
+        "gl_texture_scaling_tex2",
+        "gl_texture_scaling_tex3"
+      ]
+    },
+    "imagebutton": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.3.0": ["keyboard_focus_insets"]
+    },
+    "imagemap": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.3.5": [
+        "box_align",
+        "box_justify",
+        "box_layout",
+        "box_reverse",
+        "box_wrap",
+        "box_wrap_spacing",
+        "first_spacing",
+        "fit_first",
+        "justify",
+        "order_reverse",
+        "spacing",
+        "xfit",
+        "yfit"
+      ]
+    },
+    "input": {
+      "8.1.0": ["multiline", "prefer_screen_to_id", "textalign", "xycenter"],
+      "8.2.0": [
+        "axis",
+        "emoji_font",
+        "extra_alt",
+        "group_alt",
+        "instance",
+        "prefer_emoji",
+        "shaper"
+      ],
+      "8.3.0": ["action", "textshader"],
+      "8.4.0": ["arrowkeys", "font_features"],
+      "8.5.0": ["line_overlap_split"],
+      "8.5.1": ["safe"]
+    },
+    "key": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"]
+    },
+    "label": {
+      "8.1.0": [
+        "prefer_screen_to_id",
+        "text_textalign",
+        "text_xycenter",
+        "xycenter"
+      ],
+      "8.2.0": [
+        "extra_alt",
+        "group_alt",
+        "text_axis",
+        "text_emoji_font",
+        "text_instance",
+        "text_prefer_emoji",
+        "text_shaper"
+      ],
+      "8.3.0": ["text_textshader"],
+      "8.4.0": ["text_font_features"],
+      "8.5.0": ["text_line_overlap_split"],
+      "8.5.1": ["text_safe"]
+    },
+    "mousearea": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"]
+    },
+    "nearrect": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt", "invert_offsets", "preferred_side"]
+    },
+    "null": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"]
+    },
+    "on": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"]
+    },
+    "side": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"]
+    },
+    "text": {
+      "8.1.0": ["prefer_screen_to_id", "textalign", "xycenter"],
+      "8.2.0": [
+        "axis",
+        "emoji_font",
+        "extra_alt",
+        "group_alt",
+        "instance",
+        "prefer_emoji",
+        "shaper"
+      ],
+      "8.3.0": ["textshader"],
+      "8.4.0": ["font_features"],
+      "8.5.0": ["line_overlap_split"],
+      "8.5.1": ["safe"]
+    },
+    "textbutton": {
+      "8.1.0": [
+        "prefer_screen_to_id",
+        "text_textalign",
+        "text_xycenter",
+        "xycenter"
+      ],
+      "8.2.0": [
+        "extra_alt",
+        "group_alt",
+        "text_axis",
+        "text_emoji_font",
+        "text_instance",
+        "text_prefer_emoji",
+        "text_shaper"
+      ],
+      "8.3.0": ["keyboard_focus_insets", "text_textshader"],
+      "8.4.0": ["text_font_features"],
+      "8.5.0": ["text_line_overlap_split"],
+      "8.5.1": ["text_safe"]
+    },
+    "timer": {
+      "8.0.3": ["modal"],
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"]
+    },
+    "transform": {
+      "8.1.0": [
+        "anchorangle",
+        "anchorradius",
+        "orientation",
+        "point_to",
+        "prefer_screen_to_id",
+        "show_cancels_hide",
+        "xrotate",
+        "yrotate",
+        "zrotate"
+      ],
+      "8.2.0": ["anchoraround"],
+      "8.3.0": [
+        "fps",
+        "gl_texture_wrap_tex0",
+        "gl_texture_wrap_tex1",
+        "gl_texture_wrap_tex2",
+        "gl_texture_wrap_tex3"
+      ],
+      "8.4.0": ["_reset"],
+      "8.5.0": ["gl_cull_face"],
+      "8.6.0": [
+        "gl_texture_scaling_tex0",
+        "gl_texture_scaling_tex1",
+        "gl_texture_scaling_tex2",
+        "gl_texture_scaling_tex3"
+      ]
+    },
+    "vbar": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.4.0": ["thumb_align"],
+      "8.6.0": ["action"]
+    },
+    "vbox": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.3.0": ["box_align", "box_justify", "justify"]
+    },
+    "viewport": {
+      "8.1.0": [
+        "prefer_screen_to_id",
+        "scrollbar_xycenter",
+        "side_xycenter",
+        "viewport_xycenter",
+        "vscrollbar_xycenter",
+        "xycenter"
+      ],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.5.0": ["scrollbar_thumb_align", "vscrollbar_thumb_align"]
+    },
+    "vpgrid": {
+      "8.1.0": [
+        "prefer_screen_to_id",
+        "scrollbar_xycenter",
+        "side_xycenter",
+        "viewport_xycenter",
+        "vscrollbar_xycenter",
+        "xycenter"
+      ],
+      "8.2.0": ["extra_alt", "group_alt"],
+      "8.5.0": ["scrollbar_thumb_align", "vscrollbar_thumb_align"]
+    },
+    "window": {
+      "8.1.0": ["prefer_screen_to_id", "xycenter"],
+      "8.2.0": ["extra_alt", "group_alt"]
+    }
+  }
+}
