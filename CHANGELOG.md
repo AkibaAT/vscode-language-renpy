@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+* Image hover previews for `show` and character `say` statements now replay
+  prior scene state (`show`, `scene`, `hide`, sticky vs. `@` temporary
+  attributes, layers, `as` tags, and branches), resolving `layeredimage` groups
+  and defaults as well as static auto-defined images like Ren'Py.
+* Added a built-in GitHub Releases self-updater (`renpy.updates.mode` and
+  **Renpy: Check for Updates**) with SHA-256 verification and silent VSIX
+  installation.
+
 ## 1.0.0
 
 * Switched to independent SemVer versioning, decoupled from Ren'Py releases.

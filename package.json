@@ -2,7 +2,7 @@
   "name": "language-renpy-okapy",
   "displayName": "Ren'Py Language (Oka'Py)",
   "description": "Adds rich support for Ren'Py with enhanced debugging features. Part of the Oka'Py project.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "okapy",
   "license": "MIT",
   "homepage": "https://github.com/AkibaAT/vscode-language-renpy",
